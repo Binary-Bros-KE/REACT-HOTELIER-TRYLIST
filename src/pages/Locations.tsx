@@ -484,6 +484,15 @@ export default function Locations() {
                     </span>
                   </label>
                 )}
+                {(form.serveMode === 'DIRECT' || form.serveMode === 'COUNTER') && (
+                  <label className={cn('mt-3 flex cursor-pointer items-start gap-2.5 border p-3 transition-colors', form.allowOutOfStockOrders ? 'border-secondary bg-secondary/10' : 'bg-muted/40')}>
+                    <input type="checkbox" checked={form.allowOutOfStockOrders} onChange={(e) => setForm({ ...form, allowOutOfStockOrders: e.target.checked })} className="mt-0.5 size-4 accent-secondary" />
+                    <span>
+                      <span className="block text-sm font-semibold">Sell even when out of stock</span>
+                      <span className="block text-xs text-muted-foreground">Off (default): items with no stock here show as out of stock and can&apos;t be ordered. On: waiters can order them anyway and the stock goes below zero until more is brought in.</span>
+                    </span>
+                  </label>
+                )}
                 {form.serveMode === 'KITCHEN' && (
                   <div className={cn('mt-3 border p-3 transition-colors', form.requireStoreDispatch ? 'border-secondary bg-secondary/10' : 'bg-muted/40')}>
                     <label className="flex cursor-pointer items-start gap-2.5">
