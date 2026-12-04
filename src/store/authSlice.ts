@@ -72,7 +72,10 @@ export const restoreSession = createAsyncThunk('auth/restore', async (_: void, {
     const response = await api<{ user: AuthUser; expiresAt: string }>('/auth/me')
     return { user: response.user, expiresAt: new Date(response.expiresAt).getTime() }
   } catch (cause) {
-    return rejectWithValue(cause instanceof Error ? cause.message : 'Session invalid')
+    // Only a real "your session has ended" from the server signs out. A slow or busy
+    // server, a timeout or patchy mobile data must keep the saved sign-in.
+    const code = (cause as { code?: string } | null)?.code
+    return rejectWithValue({ ended: code === 'SESSION_EXPIRED' || code === 'AUTH_REQUIRED' })
   }
 })
 
@@ -120,7 +123,8 @@ const authSlice = createSlice({
         state.user = action.payload
         persistAuth(state)
       })
-      .addCase(restoreSession.rejected, (state) => {
+      .addCase(restoreSession.rejected, (state, action) => {
+        if (!(action.payload as { ended?: boolean } | undefined)?.ended && state.token) return
         state.user = null
         state.token = null
         state.expiresAt = null
