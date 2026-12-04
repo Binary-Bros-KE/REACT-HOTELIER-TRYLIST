@@ -314,7 +314,7 @@ export default function PointOfSale() {
     try {
       const query = effectiveLocationId ? `&locationId=${effectiveLocationId}` : ''
       // linkedParts: the other open parts of a linked bill come too, so the bill shows whole.
-      const response = await api<{ orders: ActiveOrder[] }>(`/pos/orders?channel=FOOD&linkedParts=true${query}`)
+      const response = await api<{ orders: ActiveOrder[] }>(`/pos/orders?channel=FOOD&active=true&linkedParts=true${query}`)
       setActiveOrders((response.orders ?? []).filter((o) => NON_FINAL_STATUSES.includes(o.status)))
     } catch (cause) {
       if (!silent) setError(cause instanceof Error ? cause.message : 'Could not load active orders')

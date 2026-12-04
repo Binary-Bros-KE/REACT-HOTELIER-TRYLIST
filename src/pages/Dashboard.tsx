@@ -117,7 +117,7 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
     try {
       const [salesResponse, ordersResponse, tablesResponse, transactionsResponse, roomResult, reservationResult] = await Promise.all([
         api<SalesReport>('/reports/sales?period=day'),
-        variant === 'operations' ? api<{ orders: OrderSummary[] }>('/pos/orders?channel=FOOD') : Promise.resolve({ orders: [] }),
+        variant === 'operations' ? api<{ orders: OrderSummary[] }>('/pos/orders?channel=FOOD&active=true') : Promise.resolve({ orders: [] }),
         variant === 'operations' ? api<{ tables: TableSummary[] }>('/tables') : Promise.resolve({ tables: [] }),
         api<{ transactions: TransactionRow[] }>(`/transactions?limit=${variant === 'finance' ? 12 : 8}`),
         variant === 'operations' && hasHotelModules ? api<{ rooms: HotelInsightRoom[] }>('/rooms/rooms').then((r) => ({ ok: true as const, data: r })).catch(() => ({ ok: false as const, data: { rooms: [] } })) : Promise.resolve({ ok: true as const, data: { rooms: [] } }),
@@ -652,7 +652,7 @@ function WaiterDashboard() {
     try {
       const today = localIsoDay(new Date())
       const [activeResponse, completedResponse, owingResponse] = await Promise.all([
-        api<{ orders: WaiterOrder[] }>('/pos/orders?channel=FOOD'),
+        api<{ orders: WaiterOrder[] }>('/pos/orders?channel=FOOD&active=true'),
         api<{ orders: WaiterOrder[] }>(`/pos/orders?channel=FOOD&status=COMPLETED&from=${today}&to=${today}&limit=100`),
         // Every bill this waiter left on credit, however old (the list is the waiter's own orders).
         // employeeId: only this waiter's, even for a role that may see every order.
