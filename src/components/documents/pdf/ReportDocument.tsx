@@ -16,7 +16,9 @@ export type ReportCard = { label: string; value: string; hint?: string }
 export type ReportColumn = { label: string; align?: 'left' | 'right'; flex?: number }
 /** A cell with a bold first line (e.g. a total) and plain lines under it (its breakdown). */
 export type ReportBreakdownCell = { head: string; lines: string[] }
-export type ReportRow = (string | number | ReportBreakdownCell)[] | { kind: 'group'; label: string }
+/** A short status printed as a coloured badge, e.g. Paid (green) / Unpaid (red) / Partial (amber). */
+export type ReportPillCell = { pill: string; tone: 'success' | 'danger' | 'warn' }
+export type ReportRow = (string | number | ReportBreakdownCell | ReportPillCell)[] | { kind: 'group'; label: string }
 /** `totals`: an optional last row, printed grey with black bold text so it stands out. */
 export type ReportSection = { title: string; note?: string; compact?: boolean; columns: ReportColumn[]; rows: ReportRow[]; totals?: (string | number)[] }
 export type ReportDocData = {
@@ -62,6 +64,7 @@ const rs = StyleSheet.create({
   totalRow: { flexDirection: 'row', backgroundColor: '#d9d9d9', borderTopWidth: 1, borderTopColor: palette.ink },
   totalText: { fontFamily: 'Helvetica-Bold', color: '#000000' },
   breakdownHead: { fontFamily: 'Helvetica-Bold', marginBottom: 1.5 },
+  pill: { alignSelf: 'flex-start', fontSize: 7, fontFamily: 'Helvetica-Bold', color: palette.white, paddingVertical: 1.5, paddingHorizontal: 5, borderRadius: 2 },
   groupText: { fontSize: 6.2, fontFamily: 'Helvetica-Bold', color: palette.ink, letterSpacing: 0.2, paddingVertical: 1.8, paddingHorizontal: 3 },
 })
 
@@ -126,6 +129,10 @@ function SectionTable({ section }: { section: ReportSection }) {
               {row.map((cell, ci) => {
                 const cellStyle = [ci === row.length - 1 ? rs.tdLast : rs.td, compact ? rs.tdCompact : undefined, section.columns[ci]?.align === 'right' ? { textAlign: 'right' as const } : undefined, section.columns[ci]?.flex ? { flex: section.columns[ci].flex } : undefined]
                 if (typeof cell !== 'object') return <Text key={ci} style={cellStyle}>{String(cell)}</Text>
+                if ('pill' in cell) {
+                  const bg = cell.tone === 'success' ? palette.success : cell.tone === 'danger' ? palette.danger : '#d97706'
+                  return <View key={ci} style={cellStyle}><Text style={[rs.pill, { backgroundColor: bg }]}>{cell.pill.toUpperCase()}</Text></View>
+                }
                 // One Text per line (not "\n" in one Text): lines stay as tight as a single
                 // row, with a small gap only under the bold total.
                 const lineStyle = { fontSize: compact ? 5.7 : 8, lineHeight: 1.15, textAlign: section.columns[ci]?.align === 'right' ? 'right' as const : 'left' as const }

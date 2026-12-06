@@ -3,7 +3,9 @@ import { LuLoaderCircle, LuPrinter } from 'react-icons/lu'
 import { api } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import ActionButton from '@/components/ui/ActionButton'
-import type { DocProfile, ReportDocData } from '@/components/documents/pdf'
+import type { DocProfile, ReportDocData, ReportPillCell } from '@/components/documents/pdf'
+import { computeFinancialsFromRows } from '@/lib/orderTotals'
+import type { BizTax } from '@/lib/taxChoices'
 
 const DocumentViewer = lazy(() => import('@/components/documents/DocumentViewer'))
 
@@ -20,6 +22,13 @@ type InHouseStay = {
   additionalGuests: { name: string }[]
   room: { number: string; roomType: { name: string } }
   group: { name: string } | null
+  roomSaleType?: 'PAID' | 'COMPLIMENTARY'
+  folio: {
+    lineItems: { amount: string | number; quantity: number; taxRate?: string | number | null; taxMode?: 'INCLUSIVE' | 'EXCLUSIVE' | null; taxTreatment?: 'STANDARD' | 'ZERO_RATED' | 'EXEMPT' | null }[]
+    payments: { amount: string | number }[]
+    creditAmount?: string | number
+    creditOutstanding?: number
+  } | null
 }
 
 const MEAL_PLAN_LABELS: Record<MealPlan, string> = {
@@ -34,7 +43,27 @@ const hasBreakfast = (plan: MealPlan) => plan !== 'ROOM_ONLY'
 // checkIn / checkOut are plain dates stored at UTC midnight.
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-KE', { timeZone: 'UTC', day: 'numeric', month: 'short' })
 
-function buildDoc(stays: InHouseStay[], date: string | undefined): ReportDocData {
+// Same folio sums as Guest Stays (each line taxed from its own snapshot, the property default
+// otherwise); a stay on agreed credit counts what is still owed on that credit.
+function paymentStatus(stay: InHouseStay, bizTax: BizTax | null): ReportPillCell {
+  if (stay.roomSaleType === 'COMPLIMENTARY') return { pill: 'Complimentary', tone: 'success' }
+  const folio = stay.folio
+  if (!folio) return { pill: 'Unpaid', tone: 'danger' }
+  const fin = computeFinancialsFromRows(folio.lineItems.map((item) => ({
+    sub: Number(item.amount) * item.quantity,
+    tax: {
+      rate: item.taxRate != null ? Number(item.taxRate) : bizTax?.taxRate != null ? Number(bizTax.taxRate) : 16,
+      mode: item.taxMode ?? bizTax?.taxMode ?? 'INCLUSIVE',
+      treatment: item.taxTreatment ?? bizTax?.taxTreatment ?? 'STANDARD',
+    },
+  })), 0)
+  const paid = folio.payments.reduce((sum, p) => sum + Number(p.amount), 0)
+  const owed = Number(folio.creditAmount ?? 0) > 0 ? folio.creditOutstanding ?? 0 : fin.total - paid
+  if (owed <= 0.01) return { pill: 'Paid', tone: 'success' }
+  return paid > 0.01 ? { pill: 'Partial', tone: 'warn' } : { pill: 'Unpaid', tone: 'danger' }
+}
+
+function buildDoc(stays: InHouseStay[], date: string | undefined, bizTax: BizTax | null): ReportDocData {
   const rows = [...stays].sort((a, b) => a.room.number.localeCompare(b.room.number, undefined, { numeric: true }))
   const pax = (s: InHouseStay) => s.adults + s.children
   const breakfast = rows.filter((s) => hasBreakfast(s.mealPlan))
@@ -57,24 +86,31 @@ function buildDoc(stays: InHouseStay[], date: string | undefined): ReportDocData
       note: 'Breakfast comes from each stay\'s meal plan (set on the room rate), not from the rate\'s name. Half and full board include breakfast.',
       columns: [
         { label: 'Room', flex: 0.7 },
-        { label: 'Guest', flex: 2 },
-        { label: 'Phone / ID', flex: 1.4 },
+        { label: 'Guest', flex: 2.6 },
         { label: 'Pax', align: 'right', flex: 0.5 },
         { label: 'Stay', flex: 1.2 },
         { label: 'Rate', flex: 1.6 },
-        { label: 'Breakfast', flex: 1 },
+        { label: 'Breakfast', flex: 0.9 },
+        { label: 'Payment', flex: 1.1 },
       ],
       rows: rows.map((s) => {
         const guest = `${s.customer.firstName} ${s.customer.lastName ?? ''}`.trim()
         const others = s.additionalGuests.map((g) => g.name)
         return [
           { head: s.room.number, lines: [s.room.roomType.name] },
-          { head: guest, lines: [...(others.length ? [`+ ${others.join(', ')}`] : []), ...(s.group ? [s.group.name] : [])] },
-          { head: s.customer.phone || '-', lines: [s.customer.idNumber ? `ID ${s.customer.idNumber}` : '', s.customer.nationality ?? ''].filter(Boolean) },
+          {
+            head: guest,
+            lines: [
+              [s.customer.phone, s.customer.idNumber ? `ID ${s.customer.idNumber}` : '', s.customer.nationality ?? ''].filter(Boolean).join(' · '),
+              ...(others.length ? [`+ ${others.join(', ')}`] : []),
+              ...(s.group ? [s.group.name] : []),
+            ].filter(Boolean),
+          },
           `${s.adults}${s.children ? ` + ${s.children}` : ''}`,
           { head: `${day(s.checkIn)} - ${day(s.checkOut)}`, lines: [s.reservationNo] },
           { head: MEAL_PLAN_LABELS[s.mealPlan], lines: s.rateName ? [s.rateName] : [] },
           hasBreakfast(s.mealPlan) ? 'YES' : 'No',
+          paymentStatus(s, bizTax),
         ]
       }),
     }],
@@ -93,9 +129,9 @@ export default function MorningGuestReport({ date }: { date?: string }) {
     try {
       const [{ reservations }, { profile }] = await Promise.all([
         api<{ reservations: InHouseStay[] }>(date ? `/reception/reservations?breakfastOn=${date}` : '/reception/reservations?status=CHECKED_IN'),
-        api<{ profile: DocProfile }>('/business-profile').catch(() => ({ profile: null as DocProfile })),
+        api<{ profile: DocProfile & Partial<BizTax> }>('/business-profile').catch(() => ({ profile: null })),
       ])
-      setDoc({ data: buildDoc(reservations, date), profile })
+      setDoc({ data: buildDoc(reservations, date, profile?.taxMode ? { taxRate: profile.taxRate ?? null, taxMode: profile.taxMode, taxTreatment: profile.taxTreatment ?? 'STANDARD' } : null), profile })
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Could not load the guests in house')
     } finally {
