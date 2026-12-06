@@ -8,6 +8,7 @@ import ModalShell from '@/components/ui/ModalShell'
 import StatusPill, { type PillTone } from '@/components/ui/StatusPill'
 import StatCard from '@/components/ui/StatCard'
 import ActionButton from '@/components/ui/ActionButton'
+import MorningGuestReport from '@/components/reception/MorningGuestReport'
 import { ActivityHistoryButton, useCanViewActivity } from '@/components/activity/ActivityHistory'
 import { computeFinancialsFromRows } from '@/lib/orderTotals'
 import { folioPots, ROOM_POT } from '@/lib/folioAllocation'
@@ -205,7 +206,9 @@ export default function Stays() {
 
   return (
     <div className="dashboard-square mx-auto max-w-7xl px-6 py-6 sm:px-8 sm:py-8 lg:px-10">
-      <PageBanner kicker="Reception" title="Guest Stays" />
+      <PageBanner kicker="Reception" title="Guest Stays">
+        <MorningGuestReport />
+      </PageBanner>
 
       {error && (
         <div className="mt-5 flex items-center gap-2 border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">

@@ -47,7 +47,7 @@ type Stay = {
   folio: Folio | null;
 };
 type UnitOption = { id: string; name: string; systemKey?: string | null; measurementKind?: string | null };
-type RateOption = { id: string; name: string; price: string | number; unit: UnitOption | null };
+type RateOption = { id: string; name: string; price: string | number; mealPlan?: MealPlan | null; unit: UnitOption | null };
 type AuditEmployee = { id: string; firstName: string; lastName: string } | null;
 type Room = {
   id: string;
@@ -93,7 +93,10 @@ type RoomType = {
   createdByEmployee: AuditEmployee;
   updatedByEmployee: AuditEmployee;
 };
-type VariantRow = { name: string; price: string; unitId: string };
+type MealPlan = "ROOM_ONLY" | "BED_AND_BREAKFAST" | "HALF_BOARD" | "FULL_BOARD";
+const MEAL_PLANS: [MealPlan, string][] = [["ROOM_ONLY", "Room only (no breakfast)"], ["BED_AND_BREAKFAST", "Bed & Breakfast"], ["HALF_BOARD", "Half Board (incl. breakfast)"], ["FULL_BOARD", "Full Board (incl. breakfast)"]];
+const mealPlanLabel = (plan: MealPlan) => ({ ROOM_ONLY: "room only", BED_AND_BREAKFAST: "B&B", HALF_BOARD: "half board", FULL_BOARD: "full board" })[plan];
+type VariantRow = { name: string; price: string; unitId: string; mealPlan: MealPlan | "" };
 type TypeForm = {
   name: string;
   description: string;
@@ -120,7 +123,7 @@ const emptyTypeForm: TypeForm = {
   isActive: true,
   variants: [],
 };
-const emptyVariant: VariantRow = { name: "", price: "", unitId: "" };
+const emptyVariant: VariantRow = { name: "", price: "", unitId: "", mealPlan: "" };
 type RoomForm = {
   number: string;
   name: string;
@@ -361,7 +364,7 @@ export default function Rooms() {
       taxChoice: taxChoiceOf(type),
       taxRate: type.taxRate != null ? String(Number(type.taxRate)) : "",
       isActive: type.isActive,
-      variants: type.rates.map((r) => ({ name: r.name, price: String(Number(r.price)), unitId: r.unit?.id ?? "" })),
+      variants: type.rates.map((r) => ({ name: r.name, price: String(Number(r.price)), unitId: r.unit?.id ?? "", mealPlan: r.mealPlan ?? "" })),
     });
   }
   function setVariant(index: number, patch: Partial<VariantRow>) {
@@ -375,8 +378,8 @@ export default function Rooms() {
     event.preventDefault();
     setError("");
     const hasVariants = typeForm.variants.length > 0;
-    if (hasVariants && typeForm.variants.some((v) => !v.name.trim() || v.price.trim() === "" || !v.unitId)) {
-      setError("Every variant needs a name, a price and a unit of measure.");
+    if (hasVariants && typeForm.variants.some((v) => !v.name.trim() || v.price.trim() === "" || !v.unitId || !v.mealPlan)) {
+      setError("Every variant needs a name, a price, a unit of measure and what meals it includes.");
       return;
     }
     if (!hasVariants && (typeForm.price.trim() === "" || !typeForm.unitId)) {
@@ -398,7 +401,7 @@ export default function Rooms() {
               .split(",")
               .map((item) => item.trim())
               .filter(Boolean),
-            rates: typeForm.variants.map((v) => ({ name: v.name.trim(), price: Number(v.price), unitId: v.unitId })),
+            rates: typeForm.variants.map((v) => ({ name: v.name.trim(), price: Number(v.price), unitId: v.unitId, mealPlan: v.mealPlan || undefined })),
             ...(hasVariants ? {} : { baseRate: Number(typeForm.price), priceUnitId: typeForm.unitId }),
             ...taxPayload(typeForm.taxChoice, typeForm.taxRate),
           }),
@@ -647,6 +650,11 @@ export default function Rooms() {
                             {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                           </select>
                         </div>
+                        {/* What the guest gets with this rate - the morning breakfast list reads this, never the name. */}
+                        <select value={v.mealPlan} onChange={(e) => setVariant(i, { mealPlan: e.target.value as MealPlan })} aria-label="Meals included" className={cn("input w-full", !v.mealPlan && "text-muted-foreground")}>
+                          <option value="" disabled>Meals included…</option>
+                          {MEAL_PLANS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        </select>
                       </div>
                     ))}
                   </div>
@@ -711,7 +719,7 @@ export default function Rooms() {
                         {type.rates.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {type.rates.map((rate) => (
-                              <StatusPill key={rate.id} tone="secondary">{rate.name}: {formatKes(Number(rate.price))}{rate.unit ? ` / ${unitLabel(rate.unit.name)}` : ""}</StatusPill>
+                              <StatusPill key={rate.id} tone="secondary">{rate.name}: {formatKes(Number(rate.price))}{rate.unit ? ` / ${unitLabel(rate.unit.name)}` : ""}{rate.mealPlan ? ` · ${mealPlanLabel(rate.mealPlan)}` : " · meals not set"}</StatusPill>
                             ))}
                           </div>
                         )}
