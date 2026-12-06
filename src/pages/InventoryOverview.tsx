@@ -27,12 +27,18 @@ type StockProduct = {
   packLabel: string | null
   packUnit: { id: string; name: string } | null
   value: number
+  sellingPrice: number | null
+  sellingValue: number | null
+  /** Over the report period: stock at its start, what came in, what left for orders. */
+  opening: number
+  added: number
+  sold: number
   low: boolean
   out: boolean
 }
 type Summary = { totalProducts: number; totalUnits: number; lowStockCount: number; outOfStockCount: number; stockValue: number; byCategory: CategoryBucket[] }
 type LocationOverview = Summary & { locationId: string; name: string; type: string; products: StockProduct[] }
-type Overview = { mode: 'live' | 'asOf'; asOfDate: string; overall: Summary; locations: LocationOverview[] }
+type Overview = { mode: 'live' | 'asOf'; asOfDate: string; from: string; overall: Summary; locations: LocationOverview[] }
 
 const formatKes = (value: number) => `KSh ${value.toLocaleString('en-KE', { maximumFractionDigits: 0 })}`
 const stockQty = (product: StockProduct) => packAndUnit(product.quantity, Number(product.packSize) || 0, product.packLabel ?? '', product.packUnit?.name ?? product.unit)
@@ -40,10 +46,22 @@ const toLocalIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).p
 
 const CHART_COLORS = ['#2563eb', '#16a34a', '#db2777', '#d97706', '#0891b2', '#7c3aed', '#dc2626', '#65a30d']
 
-const TOP_PRODUCTS_PER_LOCATION = 25
-
-const reportTableColumns: ReportSection['columns'] = [{ label: 'Product' }, { label: 'Qty', align: 'right' }, { label: 'Unit Cost', align: 'right' }, { label: 'Value', align: 'right' }]
-const reportRow = (p: StockProduct) => [p.name, stockQty(p), formatKes(p.unitCost), formatKes(p.value)]
+// Printed per category: prices are per UOM (a bottle for pack-tracked stock), so every
+// quantity is shown in that same UOM - 2.5 bottles, not 1,875 ml.
+const reportTableColumns: ReportSection['columns'] = [
+  { label: 'Name', flex: 2.2 }, { label: 'UOM', flex: 0.9 }, { label: 'Cost Price', align: 'right' }, { label: 'Selling', align: 'right' },
+  { label: 'Opening', align: 'right' }, { label: 'Added', align: 'right' }, { label: 'Sold', align: 'right' }, { label: 'Closing', align: 'right' },
+  { label: 'Stock Cost Value', align: 'right', flex: 1.2 }, { label: 'Stock Selling Value', align: 'right', flex: 1.2 },
+]
+const uom = (p: StockProduct) => (Number(p.packSize) > 0 ? p.packLabel || 'pack' : p.unit)
+const inUom = (p: StockProduct, qty: number) => (Number(p.packSize) > 0 ? qty / Number(p.packSize) : qty).toLocaleString('en-KE', { maximumFractionDigits: 2 })
+const reportRow = (p: StockProduct) => [
+  p.name, uom(p), formatKes(p.unitCost), p.sellingPrice != null ? formatKes(p.sellingPrice) : '-',
+  inUom(p, p.opening), inUom(p, p.added), inUom(p, p.sold), inUom(p, p.quantity),
+  formatKes(p.value), p.sellingValue != null ? formatKes(p.sellingValue) : '-',
+]
+// A product with no stock at any point and no movement in the period is left off the print.
+const printable = (p: StockProduct) => [p.opening, p.added, p.sold, p.quantity].some((q) => Math.abs(q) > 0.0005)
 
 function productCategorySections(products: StockProduct[], titleFor: (category: string) => string): ReportSection[] {
   const buckets = new Map<string, StockProduct[]>()
@@ -58,11 +76,14 @@ function productCategorySections(products: StockProduct[], titleFor: (category: 
       compact: true,
       columns: reportTableColumns,
       rows: bucket.sort((a, b) => a.name.localeCompare(b.name)).map(reportRow),
+      totals: ['Total', '', '', '', '', '', '', '', formatKes(bucket.reduce((n, p) => n + p.value, 0)), formatKes(bucket.reduce((n, p) => n + (p.sellingValue ?? 0), 0))],
     }))
 }
 
 function rangeLabelFor(overview: Overview) {
-  return overview.mode === 'live' ? 'Live stock snapshot' : `As of ${new Date(overview.asOfDate).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' })}`
+  const fmt = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' })
+  const end = overview.mode === 'live' ? 'now' : fmt(overview.asOfDate)
+  return overview.from === overview.asOfDate ? `${fmt(overview.from)} (opening at the start of the day, closing ${overview.mode === 'live' ? 'now' : 'at its end'})` : `${fmt(overview.from)} to ${end}`
 }
 
 // One operation's section on its own: only the products tagged for it.
@@ -79,7 +100,7 @@ function buildSectionDoc(overview: Overview, loc: LocationOverview): ReportDocDa
       { label: 'Out of Stock', value: loc.outOfStockCount.toLocaleString() },
       { label: 'Stock Value', value: formatKes(loc.stockValue) },
     ],
-    sections: productCategorySections(loc.products, (category) => `${category} - ${loc.name} products (${productTagLabel(loc.type)})`),
+    sections: productCategorySections(loc.products.filter(printable), (category) => `${category} - ${loc.name} products (${productTagLabel(loc.type)})`),
   }
 }
 
@@ -100,8 +121,7 @@ function buildReportDoc(overview: Overview): ReportDocData {
     sections: [
       { title: 'Stock Value by Category', columns: [{ label: 'Category' }, { label: 'Units', align: 'right' }, { label: 'Value', align: 'right' }, { label: '% of Total', align: 'right' }], rows: o.byCategory.map((c) => [c.category, c.units.toLocaleString(), formatKes(c.value), `${c.percent}%`]) },
       ...overview.locations.flatMap((loc): ReportSection[] => {
-        const top = [...loc.products].sort((a, b) => b.value - a.value).slice(0, TOP_PRODUCTS_PER_LOCATION)
-        return productCategorySections(top, (category) => `${loc.name} - ${category}`)
+        return productCategorySections(loc.products.filter(printable), (category) => `${loc.name} - ${category}`)
       }),
     ],
   }
@@ -116,8 +136,10 @@ export default function InventoryOverview() {
   // Count stock in a location's Stock take (sets the stock to what was counted).
   const role = useAppSelector((s) => s.auth.user?.role)
   const canCount = role?.name === 'Super Admin' || Boolean(role?.permissions.includes('STOCK_TAKE'))
-  const [tab, setTab] = useState<'live' | 'asOf'>('live')
+  const [tab, setTab] = useState<'live' | 'asOf' | 'period'>('live')
   const [asOfDate, setAsOfDate] = useState(toLocalIso(new Date()))
+  // Period tab: stock as of `asOfDate`, with opening / added / sold counted from `fromDate`.
+  const [fromDate, setFromDate] = useState(toLocalIso(new Date()))
   const [locationId, setLocationId] = useState('')
   const [locations, setLocations] = useState<Location[]>([])
   const [overview, setOverview] = useState<Overview | null>(null)
@@ -133,7 +155,8 @@ export default function InventoryOverview() {
     setError('')
     try {
       const query = new URLSearchParams()
-      if (tab === 'asOf') query.set('asOfDate', asOfDate)
+      if (tab !== 'live') query.set('asOfDate', asOfDate)
+      if (tab === 'period') query.set('from', fromDate)
       if (locationId) query.set('locationId', locationId)
       const response = await api<Overview>(`/reports/inventory-overview?${query}`)
       setOverview(response)
@@ -144,7 +167,7 @@ export default function InventoryOverview() {
     } finally {
       setLoading(false)
     }
-  }, [tab, asOfDate, locationId, toast])
+  }, [tab, asOfDate, fromDate, locationId, toast])
 
   useEffect(() => { void load() }, [load])
   useEffect(() => { api<{ locations: Location[] }>('/locations').then((r) => setLocations(r.locations)).catch(() => {}) }, [])
@@ -174,11 +197,18 @@ export default function InventoryOverview() {
       <PageBanner kicker="Reports" title="Inventory Report" />
 
       <div className="mt-6 flex flex-wrap items-center gap-1 border bg-card p-1 shadow-sm">
-        {(['live', 'asOf'] as const).map((t) => (
+        {(['live', 'asOf', 'period'] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={cn('px-4 py-1.5 text-xs font-bold uppercase tracking-wider', tab === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}>
-            {t === 'live' ? 'Live' : 'As Of Date'}
+            {t === 'live' ? 'Live' : t === 'asOf' ? 'As Of Date' : 'Period'}
           </button>
         ))}
+        {tab === 'period' && (
+          <>
+            <input type="date" value={fromDate} max={asOfDate} onChange={(e) => setFromDate(e.target.value)} aria-label="From" className="ml-1 rounded-sm border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring" />
+            <span className="text-xs text-muted-foreground">to</span>
+            <input type="date" value={asOfDate} min={fromDate} max={toLocalIso(new Date())} onChange={(e) => setAsOfDate(e.target.value)} aria-label="To" className="rounded-sm border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring" />
+          </>
+        )}
         {tab === 'asOf' && (
           <input type="date" value={asOfDate} max={toLocalIso(new Date())} onChange={(e) => setAsOfDate(e.target.value)} className="ml-1 rounded-sm border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring" />
         )}
@@ -298,7 +328,6 @@ export default function InventoryOverview() {
                         <thead className="sticky top-0 bg-primary text-xs uppercase tracking-wider text-primary-foreground">
                           <tr>
                             <th className="px-4 py-2.5">Product</th>
-                            <th className="px-4 py-2.5">SKU</th>
                             <th className="px-4 py-2.5">Category</th>
                             <th className="px-4 py-2.5 text-right">Qty</th>
                             <th className="px-4 py-2.5 text-right">Unit cost</th>
@@ -310,7 +339,6 @@ export default function InventoryOverview() {
                           {rows.map((p) => (
                             <tr key={p.productId} className={cn('border-t', p.out && 'bg-destructive/5')}>
                               <td className="px-4 py-3">{p.name}</td>
-                              <td className="px-4 py-3 text-muted-foreground">{p.sku ?? '—'}</td>
                               <td className="px-4 py-3 text-muted-foreground">{p.category ?? '—'}</td>
                               <td className="px-4 py-3 text-right tabular-nums">
                                 <span className={cn(p.out && 'font-semibold text-destructive')}>{stockQty(p)}</span>
