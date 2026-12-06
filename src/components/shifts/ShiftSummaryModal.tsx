@@ -42,7 +42,11 @@ export type RoomStayRow = {
 
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-KE', { day: '2-digit', month: 'short' })
 export type CategorySummary = { total: number; count: number }
-export type ItemSummary = { name: string; quantity: number; total: number }
+// complimentaryValue: an item given away on a complimentary order - total is 0, this is its menu value.
+export type ItemSummary = { name: string; quantity: number; total: number; complimentaryValue?: number }
+const itemTotal = (r: ItemSummary) => (r.complimentaryValue ? `KSh 0 (value ${formatKes(r.complimentaryValue)})` : formatKes(r.total))
+// Complimentary is neither a sale nor a payment, so it sits under the methods, apart.
+const givenFreeLabel = 'Complimentary - given free, not part of sales'
 
 export type ShiftSummary = {
   from: string
@@ -121,7 +125,7 @@ function buildShiftReportDoc(session: ShiftSession, summary: ShiftSummary): Repo
   const itemSection = (title: string, rows: ItemSummary[] | undefined) => ({
     title,
     columns: [{ label: 'Item' }, { label: 'Qty', align: 'right' as const }, { label: 'Total', align: 'right' as const }],
-    rows: (rows ?? []).map((r) => [r.name, r.quantity, formatKes(r.total)]),
+    rows: (rows ?? []).map((r) => [r.name, r.quantity, itemTotal(r)]),
   })
   const sections: ReportDocData['sections'] = []
   for (const c of categories) {
@@ -183,7 +187,10 @@ function buildShiftReportDoc(session: ShiftSession, summary: ShiftSummary): Repo
       {
         title: 'Sales by Payment Method',
         columns: [{ label: 'Method' }, { label: 'Count', align: 'right' as const }, { label: 'Total', align: 'right' as const }],
-        rows: summary.byPaymentMethod.map((m) => [m.name, m.count, formatKes(m.total)]),
+        rows: [
+          ...summary.byPaymentMethod.map((m) => [m.name, m.count, formatKes(m.total)]),
+          ...(summary.complimentaryTotal > 0.01 ? [[givenFreeLabel, summary.complimentaryCount, formatKes(summary.complimentaryTotal)]] : []),
+        ],
       },
       {
         title: 'Transactions',
@@ -347,7 +354,7 @@ export default function ShiftSummaryModal({
                       <tr key={r.name}>
                         <td className="px-3 py-2 font-semibold">{r.name}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{r.quantity}</td>
-                        <td className="px-3 py-2 text-right font-bold tabular-nums">{formatKes(r.total)}</td>
+                        <td className={cn('px-3 py-2 text-right tabular-nums', r.complimentaryValue ? 'text-muted-foreground' : 'font-bold')}>{itemTotal(r)}</td>
                       </tr>
                     ))}
                   </ShiftSummaryTable>
@@ -357,7 +364,10 @@ export default function ShiftSummaryModal({
           })()}
 
           <ShiftSummaryTable title="Sales by payment method" empty="No payments collected." columns={['Method', 'Count', 'Total']} right={[1, 2]}>
-            {summary.byPaymentMethod.map((m) => <tr key={m.name}><td className="px-3 py-2 font-medium">{m.name}</td><td className="px-3 py-2 text-right tabular-nums">{m.count}</td><td className="px-3 py-2 text-right font-bold tabular-nums">{formatKes(m.total)}</td></tr>)}
+            {[
+              ...summary.byPaymentMethod.map((m) => <tr key={m.name}><td className="px-3 py-2 font-medium">{m.name}</td><td className="px-3 py-2 text-right tabular-nums">{m.count}</td><td className="px-3 py-2 text-right font-bold tabular-nums">{formatKes(m.total)}</td></tr>),
+              ...(summary.complimentaryTotal > 0.01 ? [<tr key="given-free" className="border-t-2 border-foreground/20 text-muted-foreground"><td className="px-3 py-2 italic">{givenFreeLabel}</td><td className="px-3 py-2 text-right tabular-nums">{summary.complimentaryCount}</td><td className="px-3 py-2 text-right tabular-nums">{formatKes(summary.complimentaryTotal)}</td></tr>] : []),
+            ]}
           </ShiftSummaryTable>
           <ShiftSummaryTable title="Transactions" empty="No transactions recorded." columns={['Reference', 'Method', 'Time', 'Amount']} right={[3]}>
             {summary.transactions.map((t) => (

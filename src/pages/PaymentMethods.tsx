@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { LuBan, LuCircleAlert, LuLoaderCircle, LuLock, LuPencil, LuPlus, LuSearch, LuTrash2 } from 'react-icons/lu'
 import { api } from '@/lib/api'
+import { useAppSelector } from '@/store/hooks'
 import { useToast } from '@/components/ui/Toast'
 import { cn } from '@/lib/utils'
 import PageBanner from '@/components/ui/PageBanner'
@@ -37,6 +38,8 @@ function useSectionKicker() {
 export default function PaymentMethods() {
   const toast = useToast()
   const kicker = useSectionKicker()
+  // The server refuses changes from anyone else; they only see the list.
+  const canManage = useAppSelector((s) => s.auth.user?.role?.name === 'Super Admin')
   const [methods, setMethods] = useState<PaymentMethod[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -137,13 +140,13 @@ export default function PaymentMethods() {
         <div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center">
           <div className="border-l-4 border-accent pl-3 lg:mr-auto">
             <h2 className="font-display text-xl font-semibold leading-tight">How customers can pay</h2>
-            <p className="text-xs text-muted-foreground">Enable, disable or add the payment methods checkout offers.</p>
+            <p className="text-xs text-muted-foreground">{canManage ? 'Enable, disable or add the payment methods checkout offers.' : 'Only a Super Admin can add, change or remove payment methods.'}</p>
           </div>
           <label className="relative">
             <LuSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <TouchInput value={search} onValueChange={setSearch} placeholder="Search name, code or description" className="w-full border bg-background py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring lg:w-72" />
           </label>
-          <ActionButton tone="primary" icon={<LuPlus />} onClick={openCreate}>New method</ActionButton>
+          {canManage && <ActionButton tone="primary" icon={<LuPlus />} onClick={openCreate}>New method</ActionButton>}
         </div>
 
         {loading ? (
@@ -157,7 +160,7 @@ export default function PaymentMethods() {
                   <th className={TH}>Code</th>
                   <th className={TH}>Reference</th>
                   <th className={TH}>Status</th>
-                  <th className={cn(TH, 'text-right')}>Actions</th>
+                  {canManage && <th className={cn(TH, 'text-right')}>Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -171,7 +174,7 @@ export default function PaymentMethods() {
                     <td className="px-5 py-3.5 font-mono text-xs text-muted-foreground">{method.code}</td>
                     <td className="px-5 py-3.5"><StatusPill tone={method.requiresReference ? 'warning' : 'muted'}>{method.requiresReference ? 'Required' : 'Not required'}</StatusPill></td>
                     <td className="px-5 py-3.5"><StatusPill tone={method.isActive ? 'success' : 'danger'}>{method.isActive ? 'Active' : 'Inactive'}</StatusPill></td>
-                    <td className="px-5 py-3.5">
+                    {canManage && <td className="px-5 py-3.5">
                       <div className="flex justify-end gap-1.5">
                         <ActionButton tone="neutral" icon={<LuPencil />} title="Edit" onClick={() => openEdit(method)} />
                         <ActionButton tone="neutral" icon={<LuBan />} title={method.isActive ? 'Disable' : 'Enable'} onClick={() => void toggleActive(method)} />
@@ -181,11 +184,11 @@ export default function PaymentMethods() {
                           <ActionButton tone="neutral" icon={<LuTrash2 />} title="Delete" onClick={() => void deleteMethod(method)} />
                         )}
                       </div>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
                 {visible.length === 0 && (
-                  <tr><td colSpan={5} className="px-5 py-10 text-center text-sm text-muted-foreground">No payment methods found.</td></tr>
+                  <tr><td colSpan={canManage ? 5 : 4} className="px-5 py-10 text-center text-sm text-muted-foreground">No payment methods found.</td></tr>
                 )}
               </tbody>
             </table>

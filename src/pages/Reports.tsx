@@ -72,7 +72,9 @@ type RevenueBreakdown = {
   salariesPaid?: number
   inventoryConsumptionExpenses?: number
 }
-type TopItem = { kind?: 'MENU' | 'PRODUCT' | 'SERVICE' | 'OTHER'; name: string; variant?: string | null; qty: number; revenue: number }
+// complimentaryValue: given away on complimentary orders - no revenue, this is the menu value.
+type TopItem = { kind?: 'MENU' | 'PRODUCT' | 'SERVICE' | 'OTHER'; name: string; variant?: string | null; qty: number; revenue: number; complimentaryValue?: number }
+const itemRevenue = (i: TopItem) => (i.complimentaryValue != null ? `KSh 0 (value ${formatKes(i.complimentaryValue)})` : formatKes(i.revenue))
 type SoldByKind = { kind: 'MENU' | 'PRODUCT' | 'SERVICE'; lines: number; qty: number; revenue: number }
 type MembershipActivity = {
   registered: { count: number; value: number; rows: { customer: string; plan: string; startsAt: string; price: number }[] }
@@ -191,7 +193,7 @@ function buildReportDoc(report: SalesReport, startHour: number): ReportDocData {
       ...(['MENU', 'PRODUCT', 'SERVICE'] as const).map((kind) => ({
         title: `${KIND_LABEL[kind]} sold`,
         columns: [{ label: 'Item' }, { label: 'Qty', align: 'right' as const }, { label: 'Revenue', align: 'right' as const }],
-        rows: report.soldItems.filter((i) => i.kind === kind).map((i) => [i.variant ? `${i.name} (${i.variant})` : i.name, i.qty, formatKes(i.revenue)]),
+        rows: report.soldItems.filter((i) => i.kind === kind).map((i) => [i.variant ? `${i.name} (${i.variant})` : i.name, i.qty, itemRevenue(i)]),
       })),
       {
         title: 'Memberships registered',
@@ -211,7 +213,7 @@ function buildReportDoc(report: SalesReport, startHour: number): ReportDocData {
       {
         title: 'Top 10 Selling Menu Items',
         columns: [{ label: 'Item' }, { label: 'Qty', align: 'right' }, { label: 'Revenue', align: 'right' }],
-        rows: report.topItems.map((i) => [i.name, i.qty, formatKes(i.revenue)]),
+        rows: report.topItems.map((i) => [i.name, i.qty, itemRevenue(i)]),
       },
       {
         title: 'Sales by Location',
@@ -451,7 +453,7 @@ export default function Reports() {
                 return (
                   <div key={kind}>
                     <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{KIND_LABEL[kind]} sold · {totals?.qty ?? 0} units · {formatKes(totals?.revenue ?? 0)}</p>
-                    <ActivityTable headers={['Item', 'Qty', 'Revenue']} rows={rows.map((i) => [<span key="n">{i.name}{i.variant ? <span className="ml-1.5 text-secondary">· {i.variant}</span> : null}</span>, <span key="q" className="tabular-nums">{i.qty}</span>, <span key="r" className="tabular-nums">{formatKes(i.revenue)}</span>])} />
+                    <ActivityTable headers={['Item', 'Qty', 'Revenue']} rows={rows.map((i) => [<span key="n">{i.name}{i.variant ? <span className="ml-1.5 text-secondary">· {i.variant}</span> : null}</span>, <span key="q" className="tabular-nums">{i.qty}</span>, <span key="r" className="tabular-nums">{itemRevenue(i)}</span>])} />
                   </div>
                 )
               })}
