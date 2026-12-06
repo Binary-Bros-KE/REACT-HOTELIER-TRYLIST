@@ -99,6 +99,7 @@ const KINDS: Record<string, Kind> = {
   'salary.advance': { label: 'Salary advance', color: 'orange' },
   'salary.void': { label: 'Salary voided', color: 'red' },
   'salary.unvoid': { label: 'Salary restored', color: 'pink' },
+  'salary.reopen': { label: 'Paid salary reopened', color: 'red' },
   'salary.item_add': { label: 'Salary item added', color: 'pink' },
   'salary.item_remove': { label: 'Salary item removed', color: 'pink' },
   'salary.move_month': { label: 'Salary month moved', color: 'pink' },

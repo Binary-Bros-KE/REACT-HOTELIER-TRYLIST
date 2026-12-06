@@ -18,6 +18,7 @@ import {
 } from 'react-icons/lu'
 
 import Button from '@/components/ui/Button'
+import { useAppSelector } from '@/store/hooks'
 import ConfirmModal from '@/components/ui/ConfirmModal'
 import StatCard from '@/components/ui/StatCard'
 import { useToast } from '@/components/ui/Toast'
@@ -186,6 +187,8 @@ export default function EmployeeSalaries({ tabs }: { tabs?: ReactNode } = {}) {
     return next
   })
   const [printing, setPrinting] = useState<Salary | null>(null)
+  // Reopening a paid payslip is Super Admin only (the server checks too).
+  const isSuperAdmin = useAppSelector((s) => s.auth.user?.role?.name === 'Super Admin')
   const [profile, setProfile] = useState<DocProfile>(null)
   const [advanceForm, setAdvanceForm] = useState({ employeeId: '', payPeriod: monthValue(), allowances: [] as LineDraft[], deductions: [{ label: `Advance - ${todayLabel()}`, amount: '' }], notes: '' })
   const [processForm, setProcessForm] = useState<ProcessForm>(emptyProcess())
@@ -476,6 +479,21 @@ export default function EmployeeSalaries({ tabs }: { tabs?: ReactNode } = {}) {
     }
   }
 
+  // A paid payslip back to draft for correction: its payment is cancelled until it's completed again.
+  async function reopenSalary(salary: Salary) {
+    const reason = window.prompt(`Reopen ${salary.payslipNo} for correction? Its payment will be cancelled until you complete it again. Enter the reason.`)
+    if (!reason?.trim()) return
+    try {
+      const response = await api<{ salary: Salary }>(`/employee-salaries/${salary.id}/reopen`, { method: 'POST', body: JSON.stringify({ reason }) })
+      toast.success('Payslip reopened as a draft - correct it, then complete it again.')
+      setDetail(response.salary)
+      setCompleteForm({ paymentMethod: response.salary.paymentMethod ?? response.salary.employee.paymentMethod ?? '', reference: response.salary.reference ?? '', notes: response.salary.notes ?? '' })
+      await loadSalaries()
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not reopen payslip')
+    }
+  }
+
   async function voidSalary(salary: Salary) {
     const reason = window.prompt(`Void ${salary.payslipNo}? Enter the reason.`)
     if (!reason?.trim()) return
@@ -763,7 +781,12 @@ export default function EmployeeSalaries({ tabs }: { tabs?: ReactNode } = {}) {
             ) : (
               <div className="flex items-center justify-between border-t pt-5">
                 <div><StatusBadge status={detail.status} /> {detail.paymentMethod && <span className="ml-2 text-sm text-muted-foreground">{titleCase(detail.paymentMethod)}</span>}</div>
-                {detail.status === 'COMPLETE' && <Button variant="secondary" onClick={() => void voidSalary(detail)}>Void payslip</Button>}
+                {detail.status === 'COMPLETE' && (
+                  <div className="flex gap-2">
+                    {isSuperAdmin && <Button variant="secondary" onClick={() => void reopenSalary(detail)}>Reopen for correction</Button>}
+                    <Button variant="secondary" onClick={() => void voidSalary(detail)}>Void payslip</Button>
+                  </div>
+                )}
                 {detail.status === 'VOIDED' && <Button onClick={() => void unvoidSalary(detail)}>Return payslip</Button>}
               </div>
             )}
