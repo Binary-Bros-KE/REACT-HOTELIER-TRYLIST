@@ -207,7 +207,7 @@ export default function Stays() {
   return (
     <div className="dashboard-square mx-auto max-w-7xl px-6 py-6 sm:px-8 sm:py-8 lg:px-10">
       <PageBanner kicker="Reception" title="Guest Stays">
-        <MorningGuestReport />
+        <MorningGuestReport date={stayFrom || undefined} />
       </PageBanner>
 
       {error && (

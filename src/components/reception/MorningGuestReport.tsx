@@ -34,7 +34,7 @@ const hasBreakfast = (plan: MealPlan) => plan !== 'ROOM_ONLY'
 // checkIn / checkOut are plain dates stored at UTC midnight.
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-KE', { timeZone: 'UTC', day: 'numeric', month: 'short' })
 
-function buildDoc(stays: InHouseStay[]): ReportDocData {
+function buildDoc(stays: InHouseStay[], date: string | undefined): ReportDocData {
   const rows = [...stays].sort((a, b) => a.room.number.localeCompare(b.room.number, undefined, { numeric: true }))
   const pax = (s: InHouseStay) => s.adults + s.children
   const breakfast = rows.filter((s) => hasBreakfast(s.mealPlan))
@@ -42,16 +42,18 @@ function buildDoc(stays: InHouseStay[]): ReportDocData {
   return {
     reportTitle: 'Morning Guest Report',
     kicker: 'RECEPTION',
-    rangeLabel: `Guests in house · ${now.toLocaleDateString('en-KE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`,
+    rangeLabel: date
+      ? `Breakfast morning of ${new Date(`${date}T12:00:00`).toLocaleDateString('en-KE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · guests who slept here the night before`
+      : `Guests in house now · ${now.toLocaleDateString('en-KE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`,
     generatedAt: now.toISOString(),
     cards: [
-      { label: 'ROOMS IN HOUSE', value: String(rows.length) },
+      { label: date ? 'ROOMS' : 'ROOMS IN HOUSE', value: String(rows.length) },
       { label: 'GUESTS', value: String(rows.reduce((n, s) => n + pax(s), 0)) },
       { label: 'BREAKFAST', value: String(breakfast.reduce((n, s) => n + pax(s), 0)), hint: `${breakfast.length} room${breakfast.length === 1 ? '' : 's'}` },
       { label: 'NO BREAKFAST', value: String(rows.length - breakfast.length), hint: 'rooms, room only' },
     ],
     sections: [{
-      title: 'Guests in house',
+      title: date ? 'Guests at breakfast' : 'Guests in house',
       note: 'Breakfast comes from each stay\'s meal plan (set on the room rate), not from the rate\'s name. Half and full board include breakfast.',
       columns: [
         { label: 'Room', flex: 0.7 },
@@ -79,8 +81,9 @@ function buildDoc(stays: InHouseStay[]): ReportDocData {
   }
 }
 
-/** Every guest checked in right now, with whether their room includes breakfast - printed each morning. */
-export default function MorningGuestReport() {
+/** Every guest checked in right now - or, for `date` (the Guest Stays date picker), everyone who
+ * slept here the night before that day - with whether their room includes breakfast. */
+export default function MorningGuestReport({ date }: { date?: string }) {
   const toast = useToast()
   const [loading, setLoading] = useState(false)
   const [doc, setDoc] = useState<{ data: ReportDocData; profile: DocProfile } | null>(null)
@@ -89,10 +92,10 @@ export default function MorningGuestReport() {
     setLoading(true)
     try {
       const [{ reservations }, { profile }] = await Promise.all([
-        api<{ reservations: InHouseStay[] }>('/reception/reservations?status=CHECKED_IN'),
+        api<{ reservations: InHouseStay[] }>(date ? `/reception/reservations?breakfastOn=${date}` : '/reception/reservations?status=CHECKED_IN'),
         api<{ profile: DocProfile }>('/business-profile').catch(() => ({ profile: null as DocProfile })),
       ])
-      setDoc({ data: buildDoc(reservations), profile })
+      setDoc({ data: buildDoc(reservations, date), profile })
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Could not load the guests in house')
     } finally {
