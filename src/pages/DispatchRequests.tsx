@@ -9,6 +9,9 @@ import ActionButton from '@/components/ui/ActionButton'
 import Button from '@/components/ui/Button'
 import ModalShell from '@/components/ui/ModalShell'
 import PageBanner from '@/components/ui/PageBanner'
+import MorningGuestReport from '@/components/reception/MorningGuestReport'
+import { sectionModuleEnabled } from '@/config/navigation'
+import { useAppSelector } from '@/store/hooks'
 import StatCard from '@/components/ui/StatCard'
 import StatusPill from '@/components/ui/StatusPill'
 import RecipeEditModal, { type RecipeDetail, type RecipeProduct } from '@/components/recipes/RecipeEditModal'
@@ -180,6 +183,8 @@ function DishList({
 /** The store's inbox for kitchen ingredient requests: dispatch (a real stock transfer to the kitchen) or reject. */
 export default function DispatchRequests() {
   const toast = useToast()
+  // Hotels only: the store sends out the breakfast food, so it needs the rooms on breakfast.
+  const hasRooms = sectionModuleEnabled('RECEPTION', useAppSelector((s) => s.tenant.moduleKeys))
   const [tab, setTab] = useState<Tab>('pending')
   const [requests, setRequests] = useState<Request[]>([])
   const [loading, setLoading] = useState(true)
@@ -307,6 +312,7 @@ export default function DispatchRequests() {
     <div className="dashboard-square mx-auto max-w-7xl px-6 py-8 sm:px-8 lg:px-10">
       <PageBanner kicker="Inventory" title="Dispatch Requests">
         <StatusPill tone="success">Live sync</StatusPill>
+        {hasRooms && <MorningGuestReport />}
         <ActionButton tone="neutral" icon={<LuRefreshCw className={refreshing ? 'animate-spin' : ''} />} title="Refresh" onClick={() => void load(true)} />
       </PageBanner>
 
