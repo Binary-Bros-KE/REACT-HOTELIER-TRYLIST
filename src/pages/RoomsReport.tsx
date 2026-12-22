@@ -21,7 +21,7 @@ import { useToast } from '@/components/ui/Toast'
 import { cn } from '@/lib/utils'
 import PrintReportButton from '@/components/documents/PrintReportButton'
 import type { ReportDocData } from '@/components/documents/pdf'
-import { reservationStatusLabel } from '@/lib/reservationStatus'
+import { ReservationStatusLabel, reservationStatusText } from '@/lib/reservationStatus'
 
 type Period = 'day' | 'week' | 'month' | 'custom'
 type Location = { id: string; name: string }
@@ -109,7 +109,7 @@ function buildReportDoc(report: RoomReport): ReportDocData {
       { title: 'Sales by Room Type', columns: [{ label: 'Room Type' }, { label: 'Rooms', align: 'right' }, { label: 'Stays', align: 'right' }, { label: 'Nights', align: 'right' }, { label: 'Revenue', align: 'right' }, { label: 'Avg Stay', align: 'right' }], rows: report.salesByRoomType.map((r) => [r.roomType, r.rooms, r.stays, r.nights, formatKes(r.revenue), formatKes(r.averageStayValue)]) },
       { title: 'Room Payments by Method', columns: [{ label: 'Method' }, { label: 'Payments', align: 'right' }, { label: '% of Total', align: 'right' }, { label: 'Total', align: 'right' }], rows: report.byPaymentMethod.map((m) => [m.name, m.count, `${m.percentOfTotal.toFixed(1)}%`, formatKes(m.total)]) },
       { title: 'Out of Service Rooms', columns: [{ label: 'Room' }, { label: 'Type' }, { label: 'Cleanliness' }, { label: 'Notes' }], rows: report.outOfService.map((r) => [`#${r.roomNumber} ${r.roomName ?? ''}`.trim(), r.roomType, r.cleanliness, r.notes ?? '-']) },
-      { title: 'Upcoming Reservations', columns: [{ label: 'Guest' }, { label: 'Room' }, { label: 'Arrival' }, { label: 'Departure' }, { label: 'Status' }], rows: report.upcoming.map((r) => [r.guestName, `#${r.roomNumber}`, dateOnly(r.checkIn), dateOnly(r.checkOut), reservationStatusLabel(r.status)]) },
+      { title: 'Upcoming Reservations', columns: [{ label: 'Guest' }, { label: 'Room' }, { label: 'Arrival' }, { label: 'Departure' }, { label: 'Status' }], rows: report.upcoming.map((r) => [r.guestName, `#${r.roomNumber}`, dateOnly(r.checkIn), dateOnly(r.checkOut), reservationStatusText(r.status)]) },
     ],
   }
 }
@@ -269,7 +269,7 @@ export default function RoomsReport() {
                 <>
                   <thead className="bg-primary text-xs uppercase text-primary-foreground"><tr><th className="px-4 py-2.5">Guest</th><th className="px-4 py-2.5">Room</th><th className="px-4 py-2.5">Arrival</th><th className="px-4 py-2.5">Departure</th><th className="px-4 py-2.5">Status</th></tr></thead>
                   <tbody>{report.upcoming.map((r) => (
-                    <tr key={r.reservationId} className="border-t"><td className="px-4 py-3"><span className="font-semibold">{r.guestName}</span><span className="block text-xs text-muted-foreground">{r.reservationNo}</span></td><td className="px-4 py-3">#{r.roomNumber}<span className="block text-xs text-muted-foreground">{r.roomType}</span></td><td className="px-4 py-3 text-sm">{dateOnly(r.checkIn)}</td><td className="px-4 py-3 text-sm">{dateOnly(r.checkOut)}</td><td className="px-4 py-3"><StatusBadge status={r.status} label={reservationStatusLabel(r.status)} /></td></tr>
+                    <tr key={r.reservationId} className="border-t"><td className="px-4 py-3"><span className="font-semibold">{r.guestName}</span><span className="block text-xs text-muted-foreground">{r.reservationNo}</span></td><td className="px-4 py-3">#{r.roomNumber}<span className="block text-xs text-muted-foreground">{r.roomType}</span></td><td className="px-4 py-3 text-sm">{dateOnly(r.checkIn)}</td><td className="px-4 py-3 text-sm">{dateOnly(r.checkOut)}</td><td className="px-4 py-3"><StatusBadge status={r.status} label={<ReservationStatusLabel status={r.status} />} /></td></tr>
                   ))}</tbody>
                 </>
               )}
@@ -324,10 +324,10 @@ function PlainStat({ label, value, icon, tone }: { label: string; value: string 
   )
 }
 
-function StatusBadge({ status, label }: { status: string; label?: string }) {
-  const tone = status === 'PAID' || status === 'CONFIRMED'
+function StatusBadge({ status, label }: { status: string; label?: ReactNode }) {
+  const tone = status === 'PAID'
     ? 'border-success/30 bg-success/10 text-success'
-    : status === 'OWING' || status === 'PENDING'
+    : status === 'OWING' || status === 'PENDING' || status === 'CONFIRMED'
       ? 'border-warning/30 bg-warning/10 text-warning'
       : 'border-muted bg-muted text-muted-foreground'
   return <span className={cn('inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide', tone)}>{label ?? status.replaceAll('_', ' ')}</span>

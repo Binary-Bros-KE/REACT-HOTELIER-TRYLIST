@@ -14,7 +14,7 @@ import { computeFinancialsFromRows } from '@/lib/orderTotals'
 import { folioPots, ROOM_POT } from '@/lib/folioAllocation'
 import { useAppSelector } from '@/store/hooks'
 import type { BizTax } from '@/lib/taxChoices'
-import { reservationStatusLabel } from '@/lib/reservationStatus'
+import { ReservationStatusLabel, reservationStatusText } from '@/lib/reservationStatus'
 
 const titleCase = (value: string) => value.charAt(0) + value.slice(1).toLowerCase().replaceAll('_', ' ')
 const formatKes = (value: number) => `KSh ${value.toLocaleString('en-KE', { maximumFractionDigits: 2 })}`
@@ -124,7 +124,7 @@ function matchesPaymentFilter(stay: Stay, totals: ReturnType<typeof folioTotals>
 
 const STATUS_TONE: Record<ReservationStatus, PillTone> = {
   PENDING: 'warning',
-  CONFIRMED: 'secondary',
+  CONFIRMED: 'warning',
   CHECKED_IN: 'success',
   CHECKED_OUT: 'muted',
   CANCELLED: 'danger',
@@ -240,7 +240,7 @@ export default function Stays() {
           </label>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="border bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring">
             <option value="">All statuses</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{reservationStatusLabel(s)}</option>)}
+            {STATUSES.map((s) => <option key={s} value={s}>{reservationStatusText(s)}</option>)}
           </select>
           <select value={paymentFilter} onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter | '')} className="border bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring">
             <option value="">All payments</option>
@@ -289,7 +289,7 @@ export default function Stays() {
                         <p className="text-sm font-medium">{info.desk ?? '—'}</p>
                         {info.by && <p className="text-xs text-muted-foreground">by {info.by}</p>}
                       </td>
-                      <td className="px-5 py-3.5"><StatusPill tone={STATUS_TONE[stay.status]}>{reservationStatusLabel(stay.status)}</StatusPill></td>
+                      <td className="px-5 py-3.5"><StatusPill tone={STATUS_TONE[stay.status]}><ReservationStatusLabel status={stay.status} /></StatusPill></td>
                       <td className={cn('px-5 py-3.5 text-right font-semibold tabular-nums', balance > 0.005 && 'text-warning')}>{formatKes(balance)}</td>
                       <td className="px-5 py-3.5 text-right">
                         <ActionButton tone="neutral" icon={<LuEye />} title="View stay" onClick={() => setSelected(stay)} />
@@ -385,7 +385,7 @@ function StayDetailModal({ stay, onClose, onChanged }: { stay: Stay; onClose: ()
       {canViewActivity && <div className="flex justify-end border-b px-5 py-2"><ActivityHistoryButton targetType="Reservation" targetId={stay.id} label={stay.reservationNo} /></div>}
       <div className="grid grid-cols-2 border-b bg-card text-sm sm:grid-cols-4">
         {([
-          ['Status', <StatusPill key="s" tone={STATUS_TONE[stay.status]}>{reservationStatusLabel(stay.status)}</StatusPill>],
+          ['Status', <StatusPill key="s" tone={STATUS_TONE[stay.status]}><ReservationStatusLabel status={stay.status} /></StatusPill>],
           ['Check-in', new Date(stay.checkIn).toLocaleDateString('en-KE')],
           ['Check-out', new Date(stay.checkOut).toLocaleDateString('en-KE')],
           ['Desk', info.desk ? `${info.desk}${info.by ? ` · ${info.by}` : ''}` : '—'],
