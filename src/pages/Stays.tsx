@@ -48,6 +48,9 @@ type Activity = {
 type Stay = {
   id: string
   reservationNo: string
+  // Reserved (not checked in yet): what the guest still has to pay for the stay as booked,
+  // less any deposit. The folio has no room charge until check-in, so its own balance reads 0.
+  expectedBalance?: number | null
   checkIn: string
   checkOut: string
   status: ReservationStatus
@@ -88,9 +91,12 @@ function folioTotals(folio: Folio | null, bizTax: BizTax | null) {
 
 // A cancelled or no-show stay is closed: its charges stay on the folio for the
 // record, but nothing is owed (reports exclude them the same way).
-function stayBalance(stay: { status: string }, balance: number) {
-  return stay.status === 'CANCELLED' || stay.status === 'NO_SHOW' ? 0 : balance
+function stayBalance(stay: { status: string; expectedBalance?: number | null }, balance: number) {
+  if (stay.status === 'CANCELLED' || stay.status === 'NO_SHOW') return 0
+  return isReserved(stay) && stay.expectedBalance != null ? Math.max(0, stay.expectedBalance) : balance
 }
+
+const isReserved = (stay: { status: string }) => stay.status === 'PENDING' || stay.status === 'CONFIRMED'
 
 type PaymentFilter = 'OWING' | 'PARTIAL' | 'UNPAID' | 'PAID' | 'COMPLIMENTARY' | 'CREDIT'
 const PAYMENT_FILTERS: [PaymentFilter, string][] = [
@@ -290,7 +296,12 @@ export default function Stays() {
                         {info.by && <p className="text-xs text-muted-foreground">by {info.by}</p>}
                       </td>
                       <td className="px-5 py-3.5"><StatusPill tone={STATUS_TONE[stay.status]}><ReservationStatusLabel status={stay.status} /></StatusPill></td>
-                      <td className={cn('px-5 py-3.5 text-right font-semibold tabular-nums', balance > 0.005 && 'text-warning')}>{formatKes(balance)}</td>
+                      <td className={cn('px-5 py-3.5 text-right font-semibold tabular-nums', balance > 0.005 && 'text-warning')}>
+                        {formatKes(balance)}
+                        {isReserved(stay) && stay.expectedBalance != null && (
+                          <span className="block text-[11px] font-normal text-muted-foreground">{totals.paid > 0.005 ? `${formatKes(totals.paid)} deposit paid` : 'to pay on arrival'}</span>
+                        )}
+                      </td>
                       <td className="px-5 py-3.5 text-right">
                         <ActionButton tone="neutral" icon={<LuEye />} title="View stay" onClick={() => setSelected(stay)} />
                       </td>
@@ -326,6 +337,7 @@ function StayDetailModal({ stay, onClose, onChanged }: { stay: Stay; onClose: ()
   }, [])
   const totals = folioTotals(stay.folio, bizTax)
   const balance = stayBalance(stay, totals.balance)
+  const reservedQuote = isReserved(stay) && stay.expectedBalance != null
   const info = deskOf(stay)
   const canViewActivity = useCanViewActivity()
   const credit = Number(stay.folio?.creditAmount ?? 0)
@@ -492,9 +504,10 @@ function StayDetailModal({ stay, onClose, onChanged }: { stay: Stay; onClose: ()
             )}
             <div className="grid grid-cols-3 gap-3">
               {([
-                ['Charges', formatKes(totals.charges), 'bg-secondary'],
-                ['Paid', formatKes(totals.paid), 'bg-success'],
-                ['Balance', formatKes(balance), balance > 0.005 ? 'bg-warning' : 'bg-muted-foreground'],
+                // Reserved: the stay as booked (charged at check-in), the deposit, and what's left to pay.
+                [reservedQuote ? 'Expected cost' : 'Charges', formatKes(reservedQuote ? (stay.expectedBalance ?? 0) + totals.paid : totals.charges), 'bg-secondary'],
+                [reservedQuote ? 'Deposit paid' : 'Paid', formatKes(totals.paid), 'bg-success'],
+                [reservedQuote ? 'To pay' : 'Balance', formatKes(balance), balance > 0.005 ? 'bg-warning' : 'bg-muted-foreground'],
               ] as const).map(([label, value, bar]) => (
                 <div key={label} className="flex border bg-card">
                   <span className={cn('w-1.5 shrink-0', bar)} />

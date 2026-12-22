@@ -92,6 +92,8 @@ type ReservationActivity = {
 type Reservation = {
   id: string;
   reservationNo: string;
+  // Not checked in yet: what's still to pay for the stay as booked, less any deposit (server-priced).
+  expectedBalance?: number | null;
   checkIn: string;
   checkOut: string;
   adults: number;
@@ -376,7 +378,12 @@ export default function Reception() {
     // A complimentary room has nothing to collect; only extras (if any) can still be owed.
     if (b.roomSaleType === "COMPLIMENTARY") return { label: "Complimentary", tone: "info" as PillTone, detail: balance > 0.01 ? `${formatKes(balance)} extras due` : "No charge" };
     // Before check-in the room isn't charged yet, so money taken is a deposit, not a settled bill.
-    if ((b.status === "PENDING" || b.status === "CONFIRMED") && paid > 0.01) return { label: "Deposit", tone: "warning" as PillTone, detail: `${formatKes(paid)} deposit paid` };
+    if (b.status === "PENDING" || b.status === "CONFIRMED") {
+      const toPay = b.expectedBalance != null ? Math.max(0, b.expectedBalance) : null;
+      const due = toPay != null && toPay > 0.01 ? `${formatKes(toPay)} to pay` : null;
+      if (paid > 0.01) return { label: due ? "Deposit" : "Paid", tone: (due ? "warning" : "success") as PillTone, detail: [`${formatKes(paid)} deposit paid`, due].filter(Boolean).join(" · ") };
+      if (due) return { label: "Pending", tone: "danger" as PillTone, detail: due };
+    }
     if (paid > 0.01 && balance > 0.01) return { label: "Partially paid", tone: "warning" as PillTone, detail: `${formatKes(paid)} paid · ${formatKes(balance)} due` };
     if (paid > 0.01 && balance <= 0.01) return { label: "Paid", tone: "success" as PillTone, detail: `${formatKes(paid)} paid` };
     return { label: "Pending", tone: "danger" as PillTone, detail: balance > 0.01 ? `${formatKes(balance)} due` : "No payment yet" };
