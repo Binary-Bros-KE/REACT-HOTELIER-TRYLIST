@@ -10,6 +10,7 @@ import {
   LuCircleAlert,
   LuCheck,
   LuFileText,
+  LuHandCoins,
   LuLoaderCircle,
   LuLogIn,
   LuMapPin,
@@ -250,6 +251,7 @@ export default function Reception() {
   const [error, setError] = useState("");
   const [working, setWorking] = useState("");
   const [cancelling, setCancelling] = useState<Reservation | null>(null);
+  const [depositFor, setDepositFor] = useState<Reservation | null>(null);
   const [stayOpen, setStayOpen] = useState<Reservation | null>(null);
   const [newGuestOpen, setNewGuestOpen] = useState(false);
   const [groups, setGroups] = useState<GroupRow[]>([]);
@@ -372,6 +374,8 @@ export default function Reception() {
     const balance = totals.balance;
     // A complimentary room has nothing to collect; only extras (if any) can still be owed.
     if (b.roomSaleType === "COMPLIMENTARY") return { label: "Complimentary", tone: "info" as PillTone, detail: balance > 0.01 ? `${formatKes(balance)} extras due` : "No charge" };
+    // Before check-in the room isn't charged yet, so money taken is a deposit, not a settled bill.
+    if ((b.status === "PENDING" || b.status === "CONFIRMED") && paid > 0.01) return { label: "Deposit", tone: "warning" as PillTone, detail: `${formatKes(paid)} deposit paid` };
     if (paid > 0.01 && balance > 0.01) return { label: "Partially paid", tone: "warning" as PillTone, detail: `${formatKes(paid)} paid · ${formatKes(balance)} due` };
     if (paid > 0.01 && balance <= 0.01) return { label: "Paid", tone: "success" as PillTone, detail: `${formatKes(paid)} paid` };
     return { label: "Pending", tone: "danger" as PillTone, detail: balance > 0.01 ? `${formatKes(balance)} due` : "No payment yet" };
@@ -472,6 +476,7 @@ export default function Reception() {
                             <>
                               {b.status === "PENDING" && <ActionButton tone="secondary" icon={<LuCheck />} loading={working === b.id} onClick={() => void confirmBooking(b)}>Confirm</ActionButton>}
                               <ActionButton tone="primary" icon={<LuLogIn />} loading={working === b.id} onClick={() => void checkIn(b)}>Check in</ActionButton>
+                              <ActionButton tone="success" icon={<LuHandCoins />} onClick={() => setDepositFor(b)}>Record deposit</ActionButton>
                               {isSuperAdmin && <ActionButton tone="danger" icon={<LuBan />} title="Cancel reservation" onClick={() => setCancelling(b)} />}
                               {new Date(b.checkIn) <= new Date() && (
                                 <ActionButton tone="neutral" icon={<LuUserX />} onClick={() => void markNoShow(b)}>No-show</ActionButton>
@@ -562,6 +567,9 @@ export default function Reception() {
           onCustomerCreated={() => void load(true)}
         />
       )}
+      {depositFor && (
+        <DepositModal reservation={depositFor} at={at} onClose={() => setDepositFor(null)} onDone={() => { setDepositFor(null); void load(true); }} />
+      )}
       {cancelling && (
         <CancelModal
           reservation={cancelling}
@@ -616,6 +624,99 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Active payment methods a deposit can be taken with (Room Charge bills a POS order to a
+ * folio, so it can't pay the folio itself). */
+function useDepositMethods() {
+  const [methods, setMethods] = useState<PaymentMethod[]>([]);
+  useEffect(() => {
+    api<{ methods: (PaymentMethod & { code: string })[] }>("/payment-methods?activeOnly=true")
+      .then((r) => setMethods(r.methods.filter((m) => m.code !== "ROOM_CHARGE")))
+      .catch(() => {});
+  }, []);
+  return methods;
+}
+
+type DepositDraft = { paymentMethodId: string; amount: string; reference: string };
+const emptyDeposit: DepositDraft = { paymentMethodId: "", amount: "", reference: "" };
+
+/** Why a deposit can't be sent yet, or null. A blank amount is fine when the deposit is optional. */
+function depositProblem(d: DepositDraft, methods: PaymentMethod[], optional: boolean) {
+  if (!d.amount.trim()) return optional ? null : "Enter the deposit amount";
+  if (!(Number(d.amount) > 0)) return "Enter a deposit amount above zero";
+  const method = methods.find((m) => m.id === d.paymentMethodId);
+  if (!method) return "Choose how the deposit was paid";
+  if (method.requiresReference && !d.reference.trim()) return `Enter the ${method.name} reference`;
+  return null;
+}
+
+function DepositFields({ value, onChange, methods }: { value: DepositDraft; onChange: (next: DepositDraft) => void; methods: PaymentMethod[] }) {
+  const method = methods.find((m) => m.id === value.paymentMethodId);
+  return (
+    <>
+      <label className="text-sm font-medium">Amount
+        <input type="number" min="0" step="0.01" className="input mt-1.5" placeholder="KSh" value={value.amount} onChange={(e) => onChange({ ...value, amount: e.target.value })} />
+      </label>
+      <label className="text-sm font-medium">Paid with
+        <select className="input mt-1.5" value={value.paymentMethodId} onChange={(e) => onChange({ ...value, paymentMethodId: e.target.value })}>
+          <option value="">Choose…</option>
+          {methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-medium sm:col-span-2">Reference {method?.requiresReference ? <span className="text-destructive">*</span> : <span className="font-normal text-muted-foreground">(optional)</span>}
+        <input className="input mt-1.5" placeholder={method?.requiresReference ? "e.g. M-Pesa code" : ""} value={value.reference} onChange={(e) => onChange({ ...value, reference: e.target.value })} />
+      </label>
+    </>
+  );
+}
+
+const depositPayload = (d: DepositDraft) => ({ paymentMethodId: d.paymentMethodId, amount: Number(d.amount), reference: d.reference.trim() || undefined });
+
+/** Takes a deposit on a booking before the guest arrives (pending or confirmed). The server
+ * caps it at what the stay is expected to cost. */
+function DepositModal({ reservation, at, onClose, onDone }: { reservation: Reservation; at: ApiAt; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const methods = useDepositMethods();
+  const [deposit, setDeposit] = useState<DepositDraft>(emptyDeposit);
+  const [saving, setSaving] = useState(false);
+  const problem = depositProblem(deposit, methods, false);
+  const paid = (reservation.folio?.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0);
+
+  async function save() {
+    if (problem) { toast.error(problem); return; }
+    setSaving(true);
+    try {
+      await at(`/reception/reservations/${reservation.id}/folio/deposits`, { method: "POST", body: JSON.stringify(depositPayload(deposit)) });
+      toast.success("Deposit recorded.");
+      onDone();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not record the deposit");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalShell
+      kicker="Record deposit"
+      title={`${reservation.customer.firstName} ${reservation.customer.lastName ?? ""}`.trim()}
+      subtitle={`${reservation.reservationNo} · Room ${reservation.room.number}`}
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="border-2 border-foreground/20 bg-card px-4 py-2 text-xs font-bold uppercase tracking-wider hover:bg-muted">Cancel</button>
+          <button type="button" onClick={() => void save()} disabled={saving || Boolean(problem)} className="bg-primary px-5 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground transition hover:brightness-110 disabled:opacity-50">{saving ? "Saving…" : "Record deposit"}</button>
+        </div>
+      }
+    >
+      <div className="space-y-4 p-5">
+        {paid > 0 && <p className="text-sm text-muted-foreground">Already paid on this booking: <span className="font-semibold text-foreground">{formatKes(paid)}</span></p>}
+        <div className="grid gap-3 sm:grid-cols-2"><DepositFields value={deposit} onChange={setDeposit} methods={methods} /></div>
+        <p className="text-xs text-muted-foreground">The deposit counts against the stay's charges once the guest checks in. It can't be more than the stay is expected to cost.</p>
+      </div>
+    </ModalShell>
+  );
+}
+
 function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreated }: {
   customers: Customer[];
   rooms: Room[];
@@ -645,6 +746,8 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
   const [arrival, setArrival] = useState<"CHECKED_IN" | "PENDING">("CHECKED_IN");
   const [terms, setTerms] = useState<RoomTerms>(defaultTerms());
   const [notes, setNotes] = useState("");
+  const depositMethods = useDepositMethods();
+  const [deposit, setDeposit] = useState<DepositDraft>(emptyDeposit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -661,7 +764,8 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
     ? Boolean(customerId)
     : (guest.customerType === "BUSINESS" ? Boolean(guest.businessName.trim()) : Boolean(guest.firstName.trim())) && (!phoneRequired || guest.phone.trim().length >= 9);
   const stayValid = Boolean(roomId) && !needsRate && new Date(checkOut) > new Date(checkIn) && Number(adults) >= 1 && !termsInvalid(terms);
-  const valid = [guestValid, stayValid, true];
+  const depositIssue = depositProblem(deposit, depositMethods, true);
+  const valid = [guestValid, stayValid, !depositIssue];
   const guestName = mode === "existing"
     ? (chosenCustomer ? `${chosenCustomer.firstName} ${chosenCustomer.lastName}` : "—")
     : (guest.customerType === "BUSINESS" ? guest.businessName.trim() : `${guest.firstName} ${guest.lastName}`.trim()) || "—";
@@ -728,9 +832,11 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
           notes: notes.trim() || undefined,
           status: arrival,
           ...termsPayload(terms),
+          ...(deposit.amount.trim() ? { deposit: depositPayload(deposit) } : {}),
         }),
       });
-      toast.success(arrival === "CHECKED_IN" ? "Guest checked in." : "Reservation created.");
+      const withDeposit = deposit.amount.trim() ? ` Deposit of ${formatKes(Number(deposit.amount))} recorded.` : "";
+      toast.success(`${arrival === "CHECKED_IN" ? "Guest checked in." : "Reservation created."}${withDeposit}`);
       onDone();
     } catch (e) {
       const message = e instanceof Error ? e.message : "Could not complete this booking";
@@ -756,7 +862,7 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
           {!last ? (
             <button type="button" disabled={!valid[step]} onClick={() => setStep(step + 1)} className="bg-primary px-5 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground transition hover:brightness-110 disabled:opacity-50">Next</button>
           ) : (
-            <button type="button" disabled={saving || !valid[0] || !valid[1]} onClick={() => void complete()} className="inline-flex items-center gap-2 bg-success px-5 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:brightness-110 disabled:opacity-50">
+            <button type="button" disabled={saving || !valid[0] || !valid[1] || !valid[2]} onClick={() => void complete()} className="inline-flex items-center gap-2 bg-success px-5 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:brightness-110 disabled:opacity-50">
               {saving && <LuLoaderCircle className="size-4 animate-spin" />} Complete
             </button>
           )}
@@ -915,6 +1021,11 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
                 ))}
               </div>
             </Section>
+            <Section title="Deposit (optional)">
+              <DepositFields value={deposit} onChange={setDeposit} methods={depositMethods} />
+              <p className="text-xs text-muted-foreground sm:col-span-2">Leave the amount blank if the guest hasn&apos;t paid anything yet. A deposit can&apos;t be more than the stay is expected to cost.</p>
+              {depositIssue && <p className="text-xs font-semibold text-destructive sm:col-span-2">{depositIssue}</p>}
+            </Section>
             <div className="divide-y border bg-muted/30 text-sm">
               {([
                 ["Guest", guestName],
@@ -924,6 +1035,7 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
                 ["Guests", `${adults} adult${Number(adults) === 1 ? "" : "s"}${Number(children) > 0 ? `, ${children} child${Number(children) === 1 ? "" : "ren"}` : ""}`],
                 ["Room sale", terms.roomSaleType === "COMPLIMENTARY" ? "Complimentary" : roomOff > 0 ? `Paid — ${formatKes(roomOff)} discount` : "Paid"],
                 ["Room total", room ? formatKes(roomGross - roomOff) : "—"],
+                ["Deposit", deposit.amount.trim() && Number(deposit.amount) > 0 ? formatKes(Number(deposit.amount)) : "None"],
               ] as const).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 px-3 py-2"><span className="text-muted-foreground">{k}</span><span className="text-right font-semibold">{v}</span></div>
               ))}
