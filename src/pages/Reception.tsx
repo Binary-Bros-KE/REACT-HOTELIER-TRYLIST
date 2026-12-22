@@ -10,7 +10,7 @@ import {
   LuCircleAlert,
   LuCheck,
   LuFileText,
-  LuHandCoins,
+  LuBanknote,
   LuLoaderCircle,
   LuLogIn,
   LuMapPin,
@@ -474,18 +474,18 @@ export default function Reception() {
                         <div className="flex flex-wrap justify-end gap-2">
                           {(b.status === "PENDING" || b.status === "CONFIRMED") && (
                             <>
-                              {b.status === "PENDING" && <ActionButton tone="secondary" icon={<LuCheck />} loading={working === b.id} onClick={() => void confirmBooking(b)}>Confirm</ActionButton>}
-                              <ActionButton tone="primary" icon={<LuLogIn />} loading={working === b.id} onClick={() => void checkIn(b)}>Check in</ActionButton>
-                              <ActionButton tone="success" icon={<LuHandCoins />} onClick={() => setDepositFor(b)}>Record deposit</ActionButton>
+                              {b.status === "PENDING" && <ActionButton tone="secondary" icon={<LuCalendarCheck />} title="Confirm booking" loading={working === b.id} onClick={() => void confirmBooking(b)} />}
+                              <ActionButton tone="primary" icon={<LuLogIn />} title="Check in" loading={working === b.id} onClick={() => void checkIn(b)} />
+                              <ActionButton tone="success" icon={<LuBanknote />} title="Record deposit" onClick={() => setDepositFor(b)} />
                               {isSuperAdmin && <ActionButton tone="danger" icon={<LuBan />} title="Cancel reservation" onClick={() => setCancelling(b)} />}
                               {new Date(b.checkIn) <= new Date() && (
-                                <ActionButton tone="neutral" icon={<LuUserX />} onClick={() => void markNoShow(b)}>No-show</ActionButton>
+                                <ActionButton tone="neutral" icon={<LuUserX />} title="Mark as no-show" onClick={() => void markNoShow(b)} />
                               )}
                             </>
                           )}
                           {b.status === "CHECKED_IN" && (
                             <>
-                              <ActionButton tone="success" icon={<LuBedDouble />} onClick={() => setStayOpen(b)}>Manage stay</ActionButton>
+                              <ActionButton tone="success" icon={<LuBedDouble />} title="Manage stay" onClick={() => setStayOpen(b)} />
                               {isSuperAdmin && <ActionButton tone="danger" icon={<LuBan />} title="Cancel stay" onClick={() => setCancelling(b)} />}
                             </>
                           )}
@@ -525,7 +525,7 @@ export default function Reception() {
                       <td className="px-5 py-3.5">{g.summary.rooms}<span className="block text-xs text-muted-foreground">{g.summary.checkedIn} in house{g.summary.pending > 0 ? ` · ${g.summary.pending} waiting` : ""}{g.summary.checkedOut > 0 ? ` · ${g.summary.checkedOut} out` : ""}</span></td>
                       <td className="px-5 py-3.5">{g.summary.guests}</td>
                       <td className="px-5 py-3.5 text-right tabular-nums">{formatKes(Math.max(0, g.summary.balance))}{g.summary.creditOutstanding > 0.01 && <span className="block text-xs font-semibold text-warning">{formatKes(g.summary.creditOutstanding)} on credit</span>}</td>
-                      <td className="px-5 py-3.5 text-right"><ActionButton tone="success" icon={<LuUsersRound />} onClick={() => setGroupOpenId(g.id)}>Manage group</ActionButton></td>
+                      <td className="px-5 py-3.5 text-right"><ActionButton tone="success" icon={<LuUsersRound />} title="Manage group" onClick={() => setGroupOpenId(g.id)} /></td>
                     </tr>
                   ))}
                   {visibleGroups.length === 0 && <tr><td colSpan={5} className="px-5 py-8 text-center text-sm text-muted-foreground">No active groups.</td></tr>}
