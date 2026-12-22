@@ -11,6 +11,7 @@ import { CreditFields, defaultTerms, termsInvalid, termsPayload, type RoomTerms 
 import RoomTermsFields from '@/components/reception/RoomTerms'
 import GroupRoomsBuilder, { rowsMissingRate, rowsToPayload, type PickCustomer, type PickRoom, type RoomRow } from '@/components/reception/GroupRoomsBuilder'
 import type { BizTax } from '@/lib/taxChoices'
+import { reservationStatusLabel } from '@/lib/reservationStatus'
 
 // The PDF renderer is heavy — only load it when an invoice is actually opened.
 const DocumentViewer = lazy(() => import('@/components/documents/DocumentViewer'))
@@ -60,7 +61,6 @@ const STATUS_STYLE: Record<GroupReservation['status'], string> = {
   PENDING: 'border-warning/70 text-warning', CONFIRMED: 'border-secondary/70 text-secondary', CHECKED_IN: 'border-success/70 text-success',
   CHECKED_OUT: 'border-muted-foreground/50 text-muted-foreground', CANCELLED: 'border-destructive/70 text-destructive', NO_SHOW: 'border-destructive/70 text-destructive',
 }
-const titleCase = (value: string) => value.charAt(0) + value.slice(1).toLowerCase().replaceAll('_', ' ')
 
 // Gross (tax-inclusive, what the guest is actually charged) per line, split
 // by sign into charges vs. discounts — same tax resolution as the server's
@@ -319,7 +319,7 @@ export default function GroupModal({ groupId, at, rooms, customers, onClose, onC
                       <tr key={r.id} className="align-middle even:bg-muted/30">
                         <td className="px-3 py-2.5 font-semibold">{r.room.number}<span className="block text-xs font-normal text-muted-foreground">{r.room.roomType.name} · {nightsBetween(r.checkIn, r.checkOut)} night{nightsBetween(r.checkIn, r.checkOut) === 1 ? '' : 's'}</span></td>
                         <td className="px-3 py-2.5 text-xs">{r.additionalGuests.length ? r.additionalGuests.map((g) => g.name).join(', ') : `${r.customer.firstName} ${r.customer.lastName}`.trim()}<span className="block text-muted-foreground">{r.adults} adult{r.adults === 1 ? '' : 's'}{r.children ? `, ${r.children} child${r.children === 1 ? '' : 'ren'}` : ''}</span></td>
-                        <td className="px-3 py-2.5"><span className={cn('inline-block border border-dashed px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider', STATUS_STYLE[r.status])}>{titleCase(r.status)}</span></td>
+                        <td className="px-3 py-2.5"><span className={cn('inline-block border border-dashed px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider', STATUS_STYLE[r.status])}>{reservationStatusLabel(r.status)}</span></td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{kes(Math.max(0, balanceOf(r, bizTax)))}{(r.folio?.creditOutstanding ?? 0) > 0.01 && <span className="block text-[11px] text-warning">on credit</span>}</td>
                         <td className="px-3 py-2.5 text-right">
                           {r.status === 'CHECKED_IN' && <button type="button" onClick={() => onOpenStay(r.id)} className="text-xs font-semibold text-secondary hover:underline">Manage stay</button>}

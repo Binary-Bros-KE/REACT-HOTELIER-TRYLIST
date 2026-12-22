@@ -44,6 +44,7 @@ import ReceiptPreviewModal from "@/components/pos/ReceiptPreviewModal";
 import type { ReceiptProfile } from "@/components/pos/OrderReceipt";
 import { computeFinancialsFromRows } from "@/lib/orderTotals";
 import type { BizTax } from "@/lib/taxChoices";
+import { reservationStatusLabel } from "@/lib/reservationStatus";
 
 const RESERVATION_SOURCES = ["WALK_IN", "PHONE", "WEBSITE", "BOOKING_ENGINE", "TRAVEL_AGENT", "OTA", "CORPORATE", "OTHER"] as const;
 const CANCELLATION_REASONS = ["CHANGED_MIND", "NO_SHOW", "FOUND_ALTERNATIVE", "DUPLICATE_BOOKING", "HOTEL_CANCELLED", "OTHER"] as const;
@@ -467,7 +468,7 @@ export default function Reception() {
                         <p className="mt-1 text-xs text-muted-foreground">{payment.detail}</p>
                       </td>
                       <td className="px-5 py-3.5">
-                        <Pill tone={STATUS_TONE[b.status]}>{titleCase(b.status)}</Pill>
+                        <Pill tone={STATUS_TONE[b.status]}>{reservationStatusLabel(b.status)}</Pill>
                         {b.source === "WEBSITE" && <p className="mt-1"><Pill tone="secondary">Web booking</Pill></p>}
                       </td>
                       <td className="px-5 py-3.5">

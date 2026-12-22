@@ -18,6 +18,7 @@ import ShiftTeamPanels from '@/components/shifts/ShiftTeamPanels'
 import { ShiftContext, useNow, useShift, type ConfirmAction, type ShiftCtx, type ShiftPayload, type ShiftRow } from '@/components/shifts/shiftContext'
 import DashboardSkeleton from '@/components/ui/DashboardSkeleton'
 import DayByLocation from '@/components/dashboard/DayByLocation'
+import { reservationStatusLabel } from '@/lib/reservationStatus'
 
 function getGreeting() {
   const hour = new Date().getHours()
@@ -272,7 +273,7 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
                     <p className="truncate font-medium">{r.customer.firstName} {r.customer.lastName ?? ''}</p>
                     <p className="text-xs text-muted-foreground">{r.reservationNo} · Room {r.room.number} · {new Date(r.checkIn).toLocaleDateString('en-KE')}</p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{r.status}</span>
+                  <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{reservationStatusLabel(r.status)}</span>
                 </div>
               ))}
               {upcomingReservations.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No upcoming reservations.</p>}
@@ -566,7 +567,7 @@ function ReceptionDashboard() {
                     <p className="truncate font-medium">{guestName(r.customer)}</p>
                     <p className="text-xs text-muted-foreground">{r.reservationNo} · Room {r.room.number} · {r.adults + r.children} guest{r.adults + r.children === 1 ? '' : 's'}</p>
                   </div>
-                  <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide', r.status === 'CONFIRMED' ? 'bg-secondary/10 text-secondary' : 'bg-warning/15 text-warning')}>{r.status}</span>
+                  <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide', r.status === 'CONFIRMED' ? 'bg-secondary/10 text-secondary' : 'bg-warning/15 text-warning')}>{reservationStatusLabel(r.status)}</span>
                 </div>
               ))}
             </div>
