@@ -15,6 +15,7 @@ import {
   LuLogIn,
   LuMapPin,
   LuMoveRight,
+  LuPencil,
   LuPrinter,
   LuUserPlus,
   LuUserRound,
@@ -255,6 +256,7 @@ export default function Reception() {
   const [working, setWorking] = useState("");
   const [cancelling, setCancelling] = useState<Reservation | null>(null);
   const [depositFor, setDepositFor] = useState<Reservation | null>(null);
+  const [editing, setEditing] = useState<Reservation | null>(null);
   const [stayOpen, setStayOpen] = useState<Reservation | null>(null);
   const [newGuestOpen, setNewGuestOpen] = useState(false);
   const [groups, setGroups] = useState<GroupRow[]>([]);
@@ -485,6 +487,7 @@ export default function Reception() {
                               {b.status === "PENDING" && <ActionButton tone="secondary" icon={<LuCalendarCheck />} title="Confirm booking" loading={working === b.id} onClick={() => void confirmBooking(b)} />}
                               <ActionButton tone="primary" icon={<LuLogIn />} title="Check in" loading={working === b.id} onClick={() => void checkIn(b)} />
                               <ActionButton tone="success" icon={<LuBanknote />} title="Record deposit" onClick={() => setDepositFor(b)} />
+                              <ActionButton tone="neutral" icon={<LuPencil />} title="Edit booking (dates, room, guests)" onClick={() => setEditing(b)} />
                               {isSuperAdmin && <ActionButton tone="danger" icon={<LuBan />} title="Cancel reservation" onClick={() => setCancelling(b)} />}
                               {new Date(b.checkIn) <= new Date() && (
                                 <ActionButton tone="neutral" icon={<LuUserX />} title="Mark as no-show" onClick={() => void markNoShow(b)} />
@@ -574,6 +577,9 @@ export default function Reception() {
           onDone={() => { setNewGuestOpen(false); void load(); }}
           onCustomerCreated={() => void load(true)}
         />
+      )}
+      {editing && (
+        <EditBookingModal reservation={editing} rooms={rooms} at={at} onClose={() => setEditing(null)} onDone={() => { setEditing(null); void load(true); }} />
       )}
       {depositFor && (
         <DepositModal reservation={depositFor} at={at} onClose={() => setDepositFor(null)} onDone={() => { setDepositFor(null); void load(true); }} />
@@ -720,6 +726,132 @@ function DepositModal({ reservation, at, onClose, onDone }: { reservation: Reser
         {paid > 0 && <p className="text-sm text-muted-foreground">Already paid on this booking: <span className="font-semibold text-foreground">{formatKes(paid)}</span></p>}
         <div className="grid gap-3 sm:grid-cols-2"><DepositFields value={deposit} onChange={setDeposit} methods={methods} /></div>
         <p className="text-xs text-muted-foreground">The deposit counts against the stay's charges once the guest checks in. It can't be more than the stay is expected to cost.</p>
+      </div>
+    </ModalShell>
+  );
+}
+
+/** A booking's date as a form value: a plain date for nightly stays (stored at midnight UTC),
+ * a local date-time for one booked by the hour. */
+function bookingInputValue(iso: string) {
+  if (iso.slice(10) === "T00:00:00.000Z") return iso.slice(0, 10);
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Changes a reserved (not yet checked-in) booking: dates, room, rate, guests, notes. The
+ * server checks the room is free for the new dates and that a deposit already taken isn't
+ * more than the changed stay would cost. */
+function EditBookingModal({ reservation, rooms, at, onClose, onDone }: { reservation: Reservation; rooms: Room[]; at: ApiAt; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [roomId, setRoomId] = useState(reservation.room.id);
+  const [rateId, setRateId] = useState(reservation.rateId ?? "");
+  const [checkIn, setCheckIn] = useState(bookingInputValue(reservation.checkIn));
+  const [checkOut, setCheckOut] = useState(bookingInputValue(reservation.checkOut));
+  const [adults, setAdults] = useState(String(reservation.adults));
+  const [children, setChildren] = useState(String(reservation.children));
+  const [notes, setNotes] = useState(reservation.notes ?? "");
+  const [saving, setSaving] = useState(false);
+
+  // Any room but one taken out of service; whether it's free on the new dates is checked on save.
+  const choices = rooms.filter((r) => r.status !== "OUT_OF_SERVICE" || r.id === reservation.room.id);
+  const room = rooms.find((r) => r.id === roomId);
+  const hourly = checkIn.length > 10;
+  const pricing = room ? roomPricing(room, rateId, checkIn, checkOut, Number(adults) + Number(children)) : null;
+  const needsRate = Boolean(room) && hasVariants(room!) && !rateId;
+  const datesValid = new Date(checkOut) > new Date(checkIn);
+  const valid = Boolean(room) && !needsRate && datesValid && Number(adults) >= 1 && Number(children) >= 0;
+  const paid = (reservation.folio?.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0);
+
+  function pickRoom(id: string) {
+    setRoomId(id);
+    // A rate belongs to a room type: keep it only while the type stays the same.
+    const next = rooms.find((r) => r.id === id);
+    if (!next?.roomType.rates.some((r) => r.id === rateId)) setRateId("");
+  }
+
+  async function save() {
+    if (!valid) return;
+    setSaving(true);
+    try {
+      await at(`/reception/reservations/${reservation.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          roomId,
+          rateId: rateId || null,
+          checkIn: toApiDate(checkIn),
+          checkOut: toApiDate(checkOut),
+          adults: Number(adults),
+          children: Number(children),
+          notes: notes.trim() || undefined,
+        }),
+      });
+      toast.success("Booking updated.");
+      onDone();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not update the booking");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalShell
+      kicker="Edit booking"
+      title={`${reservation.customer.firstName} ${reservation.customer.lastName ?? ""}`.trim()}
+      subtitle={`${reservation.reservationNo} · currently Room ${reservation.room.number}`}
+      onClose={onClose}
+      wide
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="border-2 border-foreground/20 bg-card px-4 py-2 text-xs font-bold uppercase tracking-wider hover:bg-muted">Cancel</button>
+          <button type="button" onClick={() => void save()} disabled={saving || !valid} className="bg-primary px-5 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground transition hover:brightness-110 disabled:opacity-50">{saving ? "Saving…" : "Save changes"}</button>
+        </div>
+      }
+    >
+      <div className="space-y-5 p-5">
+        <Section title="Room">
+          <div className="sm:col-span-2">
+            <SearchableSelect
+              options={choices.map((r) => ({ value: r.id, label: `Room ${r.number}${r.name ? ` — ${r.name}` : ""} · ${r.roomType.name}`, hint: `${r.capacity} guests · ${roomPriceHint(r)}` }))}
+              value={roomId}
+              onChange={pickRoom}
+              placeholder="Select a room"
+              searchPlaceholder="Search rooms…"
+              emptyText="No rooms match."
+            />
+          </div>
+          {room && hasVariants(room) && (
+            <label className="text-sm font-medium sm:col-span-2">Rate *
+              <select className="input mt-1.5" value={rateId} onChange={(e) => setRateId(e.target.value)}>
+                <option value="" disabled>Select a rate</option>
+                {room.roomType.rates.map((r) => <option key={r.id} value={r.id}>{r.name} — KSh {Number(r.price).toLocaleString("en-KE")}{r.unit ? ` / ${unitWord(r.unit.name)}` : ""}</option>)}
+              </select>
+            </label>
+          )}
+        </Section>
+        <Section title="Stay">
+          <label className="text-sm font-medium">{hourly ? "Start" : "Check-in date"}<input type={hourly ? "datetime-local" : "date"} className="input mt-1.5" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} /></label>
+          <label className="text-sm font-medium">{hourly ? "End" : "Check-out date"}<input type={hourly ? "datetime-local" : "date"} className="input mt-1.5" min={checkIn} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} /></label>
+          <label className="text-sm font-medium">Adults<input type="number" min="1" className="input mt-1.5" value={adults} onChange={(e) => setAdults(e.target.value)} /></label>
+          <label className="text-sm font-medium">Children<input type="number" min="0" className="input mt-1.5" value={children} onChange={(e) => setChildren(e.target.value)} /></label>
+          <label className="text-sm font-medium sm:col-span-2">Notes <span className="font-normal text-muted-foreground">(optional)</span>
+            <textarea rows={2} className="input mt-1.5" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </label>
+        </Section>
+        {room && pricing && (
+          <div className="flex items-start justify-between gap-3 border border-l-4 border-l-secondary bg-secondary/5 p-3">
+            <div>
+              <p className="text-sm font-semibold">Room {room.number} · {room.roomType.name}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{pricing.quantity} {unitWord(pricing.unitName)}{pricing.quantity === 1 ? "" : "s"}{pricing.rateName ? ` · ${pricing.rateName}` : ""} · sleeps {room.capacity}</p>
+            </div>
+            <p className="text-right text-sm font-bold text-secondary">{formatKes(pricing.total)}<span className="block text-[11px] font-normal text-muted-foreground">before any discount on this booking</span></p>
+          </div>
+        )}
+        {!datesValid && <p className="text-xs font-semibold text-destructive">{hourly ? "End must be after start." : "Check-out must be after check-in."}</p>}
+        {needsRate && <p className="text-xs font-semibold text-destructive">This room is sold by rate — pick one to continue.</p>}
+        {paid > 0.01 && <p className="text-xs text-muted-foreground">{formatKes(paid)} deposit already paid. The change can&apos;t make the stay cost less than that.</p>}
       </div>
     </ModalShell>
   );
