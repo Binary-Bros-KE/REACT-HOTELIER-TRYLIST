@@ -257,6 +257,7 @@ export default function Reception() {
   const [cancelling, setCancelling] = useState<Reservation | null>(null);
   const [depositFor, setDepositFor] = useState<Reservation | null>(null);
   const [editing, setEditing] = useState<Reservation | null>(null);
+  const [earlyArrival, setEarlyArrival] = useState<Reservation | null>(null);
   const [stayOpen, setStayOpen] = useState<Reservation | null>(null);
   const [newGuestOpen, setNewGuestOpen] = useState(false);
   const [groups, setGroups] = useState<GroupRow[]>([]);
@@ -326,11 +327,19 @@ export default function Reception() {
   // stays a working queue instead of growing without bound.
   const activeBookings = bookings.filter((b) => b.status !== "CHECKED_OUT" && b.status !== "CANCELLED" && b.status !== "NO_SHOW");
 
-  async function checkIn(reservation: Reservation) {
+  // Check in: a nightly booking whose check-in day is still ahead asks first whether the guest
+  // arrived early (start the stay today and charge the extra nights) or keeps the booked dates.
+  function startCheckIn(reservation: Reservation) {
+    const booked = reservation.checkIn.slice(0, 10);
+    if (reservation.checkIn.endsWith("T00:00:00.000Z") && localToday() < booked) setEarlyArrival(reservation);
+    else void checkIn(reservation);
+  }
+
+  async function checkIn(reservation: Reservation, arrivedOn?: string) {
     setWorking(reservation.id);
     try {
-      await at(`/reception/reservations/${reservation.id}/check-in`, { method: "PATCH", body: "{}" });
-      toast.success(`Room ${reservation.room.number}: guest checked in.`);
+      await at(`/reception/reservations/${reservation.id}/check-in`, { method: "PATCH", body: JSON.stringify(arrivedOn ? { arrivedOn } : {}) });
+      toast.success(`Room ${reservation.room.number}: guest checked in${arrivedOn ? " from today" : ""}.`);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not check in");
@@ -485,7 +494,7 @@ export default function Reception() {
                           {(b.status === "PENDING" || b.status === "CONFIRMED") && (
                             <>
                               {b.status === "PENDING" && <ActionButton tone="secondary" icon={<LuCalendarCheck />} title="Confirm booking" loading={working === b.id} onClick={() => void confirmBooking(b)} />}
-                              <ActionButton tone="primary" icon={<LuLogIn />} title="Check in" loading={working === b.id} onClick={() => void checkIn(b)} />
+                              <ActionButton tone="primary" icon={<LuLogIn />} title="Check in" loading={working === b.id} onClick={() => startCheckIn(b)} />
                               <ActionButton tone="success" icon={<LuBanknote />} title="Record deposit" onClick={() => setDepositFor(b)} />
                               <ActionButton tone="neutral" icon={<LuPencil />} title="Edit booking (dates, room, guests)" onClick={() => setEditing(b)} />
                               {isSuperAdmin && <ActionButton tone="danger" icon={<LuBan />} title="Cancel reservation" onClick={() => setCancelling(b)} />}
@@ -576,6 +585,13 @@ export default function Reception() {
           onClose={() => setNewGuestOpen(false)}
           onDone={() => { setNewGuestOpen(false); void load(); }}
           onCustomerCreated={() => void load(true)}
+        />
+      )}
+      {earlyArrival && (
+        <EarlyArrivalModal
+          reservation={earlyArrival}
+          onClose={() => setEarlyArrival(null)}
+          onChoose={(startToday) => { const r = earlyArrival; setEarlyArrival(null); void checkIn(r, startToday ? localToday() : undefined); }}
         />
       )}
       {editing && (
@@ -726,6 +742,41 @@ function DepositModal({ reservation, at, onClose, onDone }: { reservation: Reser
         {paid > 0 && <p className="text-sm text-muted-foreground">Already paid on this booking: <span className="font-semibold text-foreground">{formatKes(paid)}</span></p>}
         <div className="grid gap-3 sm:grid-cols-2"><DepositFields value={deposit} onChange={setDeposit} methods={methods} /></div>
         <p className="text-xs text-muted-foreground">The deposit counts against the stay's charges once the guest checks in. It can't be more than the stay is expected to cost.</p>
+      </div>
+    </ModalShell>
+  );
+}
+
+/** The desk's own calendar date (never toISOString, which is UTC and a day off around midnight). */
+function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Checking in a guest before their booked day: start the stay today (the extra nights are
+ * charged) or keep the booked dates. */
+function EarlyArrivalModal({ reservation, onClose, onChoose }: { reservation: Reservation; onClose: () => void; onChoose: (startToday: boolean) => void }) {
+  const booked = reservation.checkIn.slice(0, 10);
+  const extra = Math.round((Date.parse(`${booked}T00:00:00Z`) - Date.parse(`${localToday()}T00:00:00Z`)) / 86_400_000);
+  const shown = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-KE");
+  return (
+    <ModalShell
+      kicker="Early arrival?"
+      title={`${reservation.customer.firstName} ${reservation.customer.lastName ?? ""}`.trim()}
+      subtitle={`${reservation.reservationNo} · Room ${reservation.room.number}`}
+      onClose={onClose}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={onClose} className="border-2 border-foreground/20 bg-card px-4 py-2 text-xs font-bold uppercase tracking-wider hover:bg-muted">Cancel</button>
+          <button type="button" onClick={() => onChoose(false)} className="border-2 border-foreground/20 bg-card px-4 py-2 text-xs font-bold uppercase tracking-wider hover:bg-muted">Keep booked dates</button>
+          <button type="button" onClick={() => onChoose(true)} className="bg-primary px-5 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground transition hover:brightness-110">Start today (+{extra} night{extra === 1 ? "" : "s"})</button>
+        </div>
+      }
+    >
+      <div className="space-y-3 p-5 text-sm">
+        <p>This guest is booked from <span className="font-semibold">{shown(reservation.checkIn)}</span> to <span className="font-semibold">{shown(reservation.checkOut)}</span>, but today is <span className="font-semibold">{shown(localToday())}</span>.</p>
+        <p><span className="font-semibold">Start today</span> moves the stay to begin today and charges the {extra} extra night{extra === 1 ? "" : "s"}, if the room is free until then.</p>
+        <p className="text-muted-foreground"><span className="font-semibold text-foreground">Keep booked dates</span> checks them in now but charges only the booked nights.</p>
       </div>
     </ModalShell>
   );
