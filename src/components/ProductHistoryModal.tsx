@@ -161,7 +161,7 @@ export default function ProductHistoryModal({ product, onClose }: { product: His
                     <LuReceiptText className="text-secondary" />
                     <span className="font-bold text-secondary">{m.purchase.purchaseNo}</span>
                     {m.purchase.supplierName && <span className="font-semibold">{m.purchase.supplierName}</span>}
-                    <span className="text-muted-foreground">Â· delivery {m.purchase.receiptNo}</span>
+                    <span className="text-muted-foreground">· delivery {m.purchase.receiptNo}</span>
                   </p>
                 )}
 

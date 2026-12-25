@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
   LuBedDouble,
@@ -8,6 +8,7 @@ import {
   LuLoaderCircle,
   LuPencil,
   LuPlus,
+  LuPrinter,
   LuReceiptText,
   LuSearch,
   LuSettings2,
@@ -26,6 +27,9 @@ import { cn } from "@/lib/utils";
 import { TAX_CHOICES, taxChoiceLabel, taxChoiceOf, taxPayload, type BizTax, type TaxChoice } from "@/lib/taxChoices";
 import { computeFinancialsFromRows } from "@/lib/orderTotals";
 import { useAppSelector } from "@/store/hooks";
+import type { DocProfile, RateCardDocData, RateCardType } from "@/components/documents/pdf";
+
+const DocumentViewer = lazy(() => import("@/components/documents/DocumentViewer"));
 
 type RoomStatus = "VACANT" | "OCCUPIED" | "OUT_OF_SERVICE";
 type Cleanliness = "CLEAN" | "DIRTY" | "INSPECTING";
@@ -202,6 +206,10 @@ export default function Rooms() {
   const [typeForm, setTypeForm] = useState<TypeForm>(emptyTypeForm);
   const [units, setUnits] = useState<UnitOption[]>([]);
   const [bizTax, setBizTax] = useState<BizTax | null>(null);
+  const [docProfile, setDocProfile] = useState<DocProfile>(null);
+  const [rateCard, setRateCard] = useState<RateCardDocData | null>(null);
+  const brandBase = useAppSelector((s) => s.tenant.themeBaseColor);
+  const brandAccent = useAppSelector((s) => s.tenant.themeAccentColor);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -234,8 +242,26 @@ export default function Rooms() {
     void load();
   }, [load]);
   useEffect(() => {
-    api<{ profile: BizTax | null }>("/business-profile").then((r) => setBizTax(r.profile)).catch(() => {});
+    api<{ profile: (BizTax & NonNullable<DocProfile>) | null }>("/business-profile").then((r) => { setBizTax(r.profile); setDocProfile(r.profile); }).catch(() => {});
   }, []);
+
+  /** The A4 hand-out price list: every active room type with its rates, priced as the system sells them. */
+  function printRateCard() {
+    const types: RateCardType[] = roomTypes.filter((t) => t.isActive).map((t) => {
+      const unitOf = (u: UnitOption | null | undefined) => (u?.name ? u.name.replace(/s$/i, "").toLowerCase() : "night");
+      // A type sold by rate uses its rates; otherwise each room's own price (usually one).
+      const roomPrices = [...new Set(rooms.filter((r) => r.roomType.id === t.id).map((r) => Number(r.nightlyRate)))].sort((a, b) => a - b);
+      const rates = t.rates.length > 0
+        ? [...t.rates].sort((a, b) => Number(a.price) - Number(b.price)).map((r) => ({ name: r.name, mealPlan: r.mealPlan ? MEAL_PLANS.find(([v]) => v === r.mealPlan)?.[1] ?? null : null, price: Number(r.price), unit: unitOf(r.unit ?? t.priceUnit) }))
+        : (roomPrices.length ? roomPrices : [Number(t.baseRate)]).map((price) => ({ name: "Standard rate", mealPlan: null, price, unit: unitOf(t.priceUnit) }));
+      const treatment = t.taxTreatment ?? bizTax?.taxTreatment ?? null;
+      const mode = t.taxMode ?? bizTax?.taxMode ?? null;
+      const rate = Number(t.taxRate ?? bizTax?.taxRate ?? 0);
+      const taxNote = treatment === "EXEMPT" ? "VAT exempt." : treatment === "ZERO_RATED" ? "Zero-rated for VAT." : rate > 0 ? (mode === "EXCLUSIVE" ? `Prices exclude VAT (${rate}%), added on the bill.` : `Prices include VAT (${rate}%).`) : null;
+      return { name: t.name, description: t.description, capacity: t.capacity, amenities: t.amenities, taxNote, rates };
+    });
+    setRateCard({ types, baseColor: brandBase, accentColor: brandAccent, printedAt: new Date().toISOString() });
+  }
 
   const visibleRooms = useMemo(
     () =>
@@ -434,6 +460,11 @@ export default function Rooms() {
   return (
     <div className="dashboard-square mx-auto max-w-7xl px-6 py-6 sm:px-8 sm:py-8 lg:px-10">
       <PageBanner kicker="Room operations" title="Room Management" />
+      {rateCard && (
+        <Suspense fallback={null}>
+          <DocumentViewer kind="rate-card" data={rateCard} profile={docProfile} onClose={() => setRateCard(null)} />
+        </Suspense>
+      )}
       {error && (
         <div className="mt-5 flex items-center gap-2 border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">
           <LuCircleAlert />
@@ -476,6 +507,7 @@ export default function Rooms() {
             />
           </label>
           <div className="flex gap-2">
+            <ActionButton tone="neutral" icon={<LuPrinter />} onClick={printRateCard}>Rate card</ActionButton>
             <ActionButton tone="neutral" icon={<LuSettings2 />} onClick={() => setShowTypes(true)}>Room types</ActionButton>
             <ActionButton tone="primary" icon={<LuPlus />} onClick={openCreate}>Add room</ActionButton>
           </div>

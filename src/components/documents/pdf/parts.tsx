@@ -4,7 +4,7 @@ import { palette, s, statusColor, dateTime } from './theme'
 import type { DocProfile } from './theme'
 
 export function Letterhead({ profile, docType, docNo, status }: { profile: DocProfile; docType: string; docNo: string; status: string }) {
-  const contact = [profile?.address, [profile?.city, profile?.county].filter(Boolean).join(', ')].filter(Boolean).join(' Â· ')
+  const contact = [profile?.address, [profile?.city, profile?.county].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
   const color = statusColor[status] ?? palette.muted
   const mode = profile?.documentBrandingMode ?? 'NAME'
   const logoUrl = profile?.documentLogoUrl ? resolveLogoUrl(profile.documentLogoUrl) : null
@@ -20,7 +20,7 @@ export function Letterhead({ profile, docType, docNo, status }: { profile: DocPr
           </View>
           {contact ? <Text style={s.bizLine}>{contact}</Text> : null}
           <Text style={s.bizLine}>
-            {[profile?.primaryPhone, profile?.email].filter(Boolean).join('  Â·  ') || ' '}
+            {[profile?.primaryPhone, profile?.email].filter(Boolean).join('  ·  ') || ' '}
           </Text>
           {profile?.kraPin ? <Text style={s.bizLine}>PIN: {profile.kraPin}</Text> : null}
         </View>
@@ -122,7 +122,7 @@ export function SignatureBlock({ columns }: { columns: { role: string; name?: st
         <View key={c.role} style={s.signCol}>
           <View style={s.signLine} />
           <Text style={s.signName}>{c.name || ' '}</Text>
-          <Text style={s.signRole}>{c.role.toUpperCase()}{c.date ? `  Â·  ${c.date}` : ''}</Text>
+          <Text style={s.signRole}>{c.role.toUpperCase()}{c.date ? `  ·  ${c.date}` : ''}</Text>
         </View>
       ))}
     </View>
@@ -132,7 +132,7 @@ export function SignatureBlock({ columns }: { columns: { role: string; name?: st
 export function Footer({ profile }: { profile: DocProfile }) {
   return (
     <View style={s.footer} fixed>
-      <Text style={s.footerText}>Generated {dateTime(new Date())}{profile?.businessName ? `  Â·  ${profile.businessName}` : ''}</Text>
+      <Text style={s.footerText}>Generated {dateTime(new Date())}{profile?.businessName ? `  ·  ${profile.businessName}` : ''}</Text>
       <Text style={s.footerText} render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
     </View>
   )
