@@ -255,6 +255,8 @@ export default function Reception() {
   const [locations, setLocations] = useState<DeskLocation[]>([]);
   const [businessName, setBusinessName] = useState("");
   const [bizTax, setBizTax] = useState<BizTax | null>(null);
+  const [kidsBreakfastPrice, setKidsBreakfastPrice] = useState(0);
+  const [kidsAtCheckIn, setKidsAtCheckIn] = useState<{ reservation: Reservation; arrivedOn?: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [working, setWorking] = useState("");
@@ -299,9 +301,10 @@ export default function Reception() {
   }, [load]);
   useEffect(() => {
     api<{ locations: DeskLocation[] }>("/locations").then((r) => setLocations(r.locations)).catch(() => {});
-    api<{ profile: ({ businessName: string } & BizTax) | null }>("/business-profile").then((r) => {
+    api<{ profile: ({ businessName: string; breakfastChildPrice?: string | number | null } & BizTax) | null }>("/business-profile").then((r) => {
       setBusinessName(r.profile?.businessName ?? "");
       setBizTax(r.profile);
+      setKidsBreakfastPrice(Number(r.profile?.breakfastChildPrice ?? 0));
     }).catch(() => {});
   }, []);
 
@@ -336,13 +339,19 @@ export default function Reception() {
   function startCheckIn(reservation: Reservation) {
     const booked = reservation.checkIn.slice(0, 10);
     if (reservation.checkIn.endsWith("T00:00:00.000Z") && localToday() < booked) setEarlyArrival(reservation);
-    else void checkIn(reservation);
+    else askKidsBreakfast(reservation);
   }
 
-  async function checkIn(reservation: Reservation, arrivedOn?: string) {
+  // A nightly booking with children asks whether the kids have breakfast (billed every morning).
+  function askKidsBreakfast(reservation: Reservation, arrivedOn?: string) {
+    if (reservation.children > 0 && kidsBreakfastPrice > 0 && reservation.checkIn.endsWith("T00:00:00.000Z")) setKidsAtCheckIn({ reservation, arrivedOn });
+    else void checkIn(reservation, arrivedOn);
+  }
+
+  async function checkIn(reservation: Reservation, arrivedOn?: string, kidsBreakfast = 0) {
     setWorking(reservation.id);
     try {
-      await at(`/reception/reservations/${reservation.id}/check-in`, { method: "PATCH", body: JSON.stringify(arrivedOn ? { arrivedOn } : {}) });
+      await at(`/reception/reservations/${reservation.id}/check-in`, { method: "PATCH", body: JSON.stringify({ ...(arrivedOn ? { arrivedOn } : {}), ...(kidsBreakfast > 0 ? { kidsBreakfast } : {}) }) });
       toast.success(`Room ${reservation.room.number}: guest checked in${arrivedOn ? " from today" : ""}.`);
       await load();
     } catch (e) {
@@ -589,13 +598,23 @@ export default function Reception() {
           onClose={() => setNewGuestOpen(false)}
           onDone={() => { setNewGuestOpen(false); void load(); }}
           onCustomerCreated={() => void load(true)}
+          kidsBreakfastPrice={kidsBreakfastPrice}
         />
       )}
       {earlyArrival && (
         <EarlyArrivalModal
           reservation={earlyArrival}
           onClose={() => setEarlyArrival(null)}
-          onChoose={(startToday) => { const r = earlyArrival; setEarlyArrival(null); void checkIn(r, startToday ? localToday() : undefined); }}
+          onChoose={(startToday) => { const r = earlyArrival; setEarlyArrival(null); askKidsBreakfast(r, startToday ? localToday() : undefined); }}
+        />
+      )}
+      {kidsAtCheckIn && (
+        <KidsBreakfastModal
+          reservation={kidsAtCheckIn.reservation}
+          arrivedOn={kidsAtCheckIn.arrivedOn}
+          price={kidsBreakfastPrice}
+          onClose={() => setKidsAtCheckIn(null)}
+          onChoose={(kids) => { const k = kidsAtCheckIn; setKidsAtCheckIn(null); void checkIn(k.reservation, k.arrivedOn, kids); }}
         />
       )}
       {editing && (
@@ -786,6 +805,35 @@ function EarlyArrivalModal({ reservation, onClose, onChoose }: { reservation: Re
   );
 }
 
+/** Checking in a booking with children: how many kids have breakfast, billed at the kids'
+ * breakfast price every morning of the stay (from the morning after the first night). */
+function KidsBreakfastModal({ reservation, arrivedOn, price, onClose, onChoose }: { reservation: Reservation; arrivedOn?: string; price: number; onClose: () => void; onChoose: (kids: number) => void }) {
+  const [kids, setKids] = useState(String(reservation.children));
+  const from = arrivedOn ?? reservation.checkIn.slice(0, 10);
+  const mornings = Math.max(1, Math.round((Date.parse(reservation.checkOut.slice(0, 10)) - Date.parse(from)) / 86_400_000));
+  const count = Math.max(0, Math.floor(Number(kids) || 0));
+  return (
+    <ModalShell
+      kicker="Kids breakfast"
+      title={`${reservation.customer.firstName} ${reservation.customer.lastName ?? ""}`.trim()}
+      subtitle={`${reservation.reservationNo} · Room ${reservation.room.number} · ${reservation.children} child${reservation.children === 1 ? "" : "ren"}`}
+      onClose={onClose}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={onClose} className="border-2 border-foreground/20 bg-card px-4 py-2 text-xs font-bold uppercase tracking-wider hover:bg-muted">Cancel</button>
+          <button type="button" onClick={() => onChoose(0)} className="border-2 border-foreground/20 bg-card px-4 py-2 text-xs font-bold uppercase tracking-wider hover:bg-muted">No kids breakfast</button>
+          <button type="button" disabled={count < 1} onClick={() => onChoose(count)} className="bg-primary px-5 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground transition hover:brightness-110 disabled:opacity-60">Check in + {formatKes(count * price * mornings)}</button>
+        </div>
+      }
+    >
+      <div className="space-y-3 p-5 text-sm">
+        <label className="block text-sm font-medium">Kids having breakfast<input type="number" min="0" max="20" className="input mt-1.5 w-28" value={kids} onChange={(e) => setKids(e.target.value)} /></label>
+        <p className="text-muted-foreground">{count} x {formatKes(price)} x {mornings} morning{mornings === 1 ? "" : "s"}, added to the bill and counted as restaurant sales. More can be added on the stay later.</p>
+      </div>
+    </ModalShell>
+  );
+}
+
 /** A booking's date as a form value: a plain date for nightly stays (stored at midnight UTC),
  * a local date-time for one booked by the hour. */
 function bookingInputValue(iso: string) {
@@ -915,7 +963,8 @@ function EditBookingModal({ reservation, rooms, at, onClose, onDone }: { reserva
   );
 }
 
-function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreated }: {
+function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreated, kidsBreakfastPrice }: {
+  kidsBreakfastPrice: number;
   customers: Customer[];
   rooms: Room[];
   at: ApiAt;
@@ -939,6 +988,7 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
   const [checkOut, setCheckOut] = useState(date(1));
   const [adults, setAdults] = useState("1");
   const [children, setChildren] = useState("0");
+  const [kidsBreakfast, setKidsBreakfast] = useState("0");
   const [source, setSource] = useState<(typeof RESERVATION_SOURCES)[number]>("WALK_IN");
   const [bookingDate, setBookingDate] = useState(date());
   const [arrival, setArrival] = useState<"CHECKED_IN" | "PENDING">("CHECKED_IN");
@@ -958,6 +1008,10 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
   const roomGross = pricing?.total ?? 0;
   const needsRate = Boolean(room) && hasVariants(room!) && !rateId;
   const roomOff = termsDiscount(terms, roomGross, qty);
+  // Kids' breakfast when checking straight in: every morning of a nightly stay.
+  const offersKidsBreakfast = arrival === "CHECKED_IN" && kidsBreakfastPrice > 0 && Number(children) > 0 && !hourly;
+  const kidsBreakfastCount = offersKidsBreakfast ? Math.min(Number(children), Math.max(0, Math.floor(Number(kidsBreakfast) || 0))) : 0;
+  const kidsMornings = Math.max(1, Math.round((Date.parse(checkOut.slice(0, 10)) - Date.parse(checkIn.slice(0, 10))) / 86_400_000));
   const guestValid = mode === "existing"
     ? Boolean(customerId)
     : (guest.customerType === "BUSINESS" ? Boolean(guest.businessName.trim()) : Boolean(guest.firstName.trim())) && (!phoneRequired || guest.phone.trim().length >= 9);
@@ -1029,6 +1083,7 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
           bookingDate,
           notes: notes.trim() || undefined,
           status: arrival,
+          ...(kidsBreakfastCount > 0 ? { kidsBreakfast: kidsBreakfastCount } : {}),
           ...termsPayload(terms),
           ...(deposit.amount.trim() ? { deposit: depositPayload(deposit) } : {}),
         }),
@@ -1184,6 +1239,12 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
               <label className="text-sm font-medium">{hourly ? "End" : "Check-out date"}<input type={hourly ? "datetime-local" : "date"} className="input mt-1.5" min={checkIn} value={checkOut} onChange={(e) => setCheckOut(e.target.value)} /></label>
               <label className="text-sm font-medium">Adults<input type="number" min="1" className="input mt-1.5" value={adults} onChange={(e) => setAdults(e.target.value)} /></label>
               <label className="text-sm font-medium">Children<input type="number" min="0" className="input mt-1.5" value={children} onChange={(e) => setChildren(e.target.value)} /></label>
+              {offersKidsBreakfast && (
+                <label className="text-sm font-medium sm:col-span-2">Kids having breakfast
+                  <input type="number" min="0" max={children} className="input mt-1.5 w-28" value={kidsBreakfast} onChange={(e) => setKidsBreakfast(e.target.value)} />
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">{kidsBreakfastCount > 0 ? `${kidsBreakfastCount} x ${formatKes(kidsBreakfastPrice)} x ${kidsMornings} morning${kidsMornings === 1 ? "" : "s"} = ${formatKes(kidsBreakfastCount * kidsBreakfastPrice * kidsMornings)}, added at check-in (restaurant sales).` : `${formatKes(kidsBreakfastPrice)} per kid per morning. Leave 0 if the kids don't have breakfast.`}</span>
+                </label>
+              )}
             </Section>
             {room && (
               <div className="flex items-start justify-between gap-3 border border-l-4 border-l-secondary bg-secondary/5 p-3">
