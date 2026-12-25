@@ -101,10 +101,10 @@ export default function Approvals() {
     setError('')
     try {
       const [pending, pendingReturns, history, returnHistory, revertedList] = await Promise.all([
-        api<{ orders: PendingOrder[] }>('/pos/orders?status=PENDING_CANCELLATION'),
+        api<{ orders: PendingOrder[] }>('/pos/orders?status=PENDING_CANCELLATION&sort=cancelRequested'),
         api<{ requests: ReturnRequest[] }>('/pos/return-requests?status=PENDING'),
-        api<{ orders: PendingOrder[] }>(`/pos/orders?status=CANCELLED&limit=${HISTORY_LIMIT}`),
-        api<{ requests: ReturnRequest[] }>(`/pos/return-requests?status=APPROVED&limit=${HISTORY_LIMIT}`),
+        api<{ orders: PendingOrder[] }>(`/pos/orders?status=CANCELLED&sort=cancelDecided&limit=${HISTORY_LIMIT}`),
+        api<{ requests: ReturnRequest[] }>(`/pos/return-requests?status=APPROVED&sort=decided&limit=${HISTORY_LIMIT}`),
         api<{ reverted: RevertedOrder[] }>('/pos/reverted-orders'),
       ])
       setReverted(revertedList.reverted)
