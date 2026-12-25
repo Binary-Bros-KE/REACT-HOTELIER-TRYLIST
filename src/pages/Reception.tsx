@@ -802,9 +802,6 @@ function EditBookingModal({ reservation, rooms, at, onClose, onDone }: { reserva
   const toast = useToast();
   const [roomId, setRoomId] = useState(reservation.room.id);
   const [rateId, setRateId] = useState(reservation.rateId ?? "");
-  // Blank = the rate's price. Untouched, the booking keeps the price it was booked at.
-  const [price, setPrice] = useState(reservation.agreedPrice != null ? String(Number(reservation.agreedPrice)) : "");
-  const [priceTouched, setPriceTouched] = useState(false);
   const [checkIn, setCheckIn] = useState(bookingInputValue(reservation.checkIn));
   const [checkOut, setCheckOut] = useState(bookingInputValue(reservation.checkOut));
   const [adults, setAdults] = useState(String(reservation.adults));
@@ -818,7 +815,7 @@ function EditBookingModal({ reservation, rooms, at, onClose, onDone }: { reserva
   const hourly = checkIn.length > 10;
   // Same as the server: the booked price stays while the room type and rate stay the same.
   const keepsPrice = room?.roomType.id === reservation.room.roomType.id && (rateId || null) === (reservation.rateId ?? null);
-  const agreed = priceTouched ? (Number(price) > 0 ? Number(price) : null) : keepsPrice && reservation.agreedPrice != null ? Number(reservation.agreedPrice) : null;
+  const agreed = keepsPrice && reservation.agreedPrice != null ? Number(reservation.agreedPrice) : null;
   const pricing = room ? roomPricing(room, rateId, checkIn, checkOut, Number(adults) + Number(children), agreed) : null;
   const needsRate = Boolean(room) && hasVariants(room!) && !rateId;
   const datesValid = new Date(checkOut) > new Date(checkIn);
@@ -831,11 +828,6 @@ function EditBookingModal({ reservation, rooms, at, onClose, onDone }: { reserva
     const next = rooms.find((r) => r.id === id);
     if (!next?.roomType.rates.some((r) => r.id === rateId)) setRateId("");
   }
-  function pickEditRate(id: string) {
-    setRateId(id);
-    // A new rate starts from its own price unless one is typed in.
-    if (!priceTouched) setPrice("");
-  }
 
   async function save() {
     if (!valid) return;
@@ -846,7 +838,6 @@ function EditBookingModal({ reservation, rooms, at, onClose, onDone }: { reserva
         body: JSON.stringify({
           roomId,
           rateId: rateId || null,
-          ...(priceTouched ? { agreedPrice: Number(price) > 0 ? Number(price) : null } : {}),
           checkIn: toApiDate(checkIn),
           checkOut: toApiDate(checkOut),
           adults: Number(adults),
@@ -891,16 +882,10 @@ function EditBookingModal({ reservation, rooms, at, onClose, onDone }: { reserva
           </div>
           {room && hasVariants(room) && (
             <label className="text-sm font-medium sm:col-span-2">Rate *
-              <select className="input mt-1.5" value={rateId} onChange={(e) => pickEditRate(e.target.value)}>
+              <select className="input mt-1.5" value={rateId} onChange={(e) => setRateId(e.target.value)}>
                 <option value="" disabled>Select a rate</option>
                 {room.roomType.rates.map((r) => <option key={r.id} value={r.id}>{r.name} — KSh {Number(r.price).toLocaleString("en-KE")}{r.unit ? ` / ${unitWord(r.unit.name)}` : ""}</option>)}
               </select>
-            </label>
-          )}
-          {room && (!hasVariants(room) || rateId) && (
-            <label className="text-sm font-medium sm:col-span-2">Price per {unitWord(pricing?.unitName)} <span className="font-normal text-muted-foreground">(optional)</span>
-              <input type="number" min="0" inputMode="decimal" className="input mt-1.5" value={price} placeholder={keepsPrice && reservation.agreedPrice != null ? String(Number(reservation.agreedPrice)) : String(roomPricing(room, rateId, checkIn, checkOut)?.unitPrice ?? "")} onChange={(e) => { setPrice(e.target.value); setPriceTouched(true); }} />
-              <span className="mt-1 block text-xs font-normal text-muted-foreground">Leave blank for the rate&apos;s price. Either way the price is fixed for this booking: changing the rate later won&apos;t change it.</span>
             </label>
           )}
         </Section>
@@ -950,8 +935,6 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
   });
   const [roomId, setRoomId] = useState("");
   const [rateId, setRateId] = useState("");
-  // A price agreed with this guest; blank = the rate's price. Frozen on the booking either way.
-  const [price, setPrice] = useState("");
   const [checkIn, setCheckIn] = useState(date());
   const [checkOut, setCheckOut] = useState(date(1));
   const [adults, setAdults] = useState("1");
@@ -969,7 +952,7 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
   const available = rooms.filter((r) => r.status === "VACANT" && r.cleanliness === "CLEAN");
   const room = rooms.find((r) => r.id === roomId);
   const chosenCustomer = customers.find((c) => c.id === customerId);
-  const pricing = room ? roomPricing(room, rateId, checkIn, checkOut, Number(adults) + Number(children), Number(price) > 0 ? Number(price) : null) : null;
+  const pricing = room ? roomPricing(room, rateId, checkIn, checkOut, Number(adults) + Number(children)) : null;
   const hourly = Boolean(pricing?.hourly);
   const qty = pricing?.quantity ?? 0;
   const roomGross = pricing?.total ?? 0;
@@ -988,14 +971,12 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
   function pickRoom(id: string) {
     setRoomId(id);
     setRateId("");
-    setPrice("");
     const dated = (v: string) => v.slice(0, 10);
     setCheckIn((v) => dated(v));
     setCheckOut((v) => dated(v));
   }
   function pickRate(id: string) {
     setRateId(id);
-    setPrice("");
     const chosen = room?.roomType.rates.find((r) => r.id === id);
     const wantsTime = chosen?.unit?.measurementKind === "HOURS" || chosen?.unit?.systemKey === "HOUR";
     const stamp = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:00`;
@@ -1040,7 +1021,6 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
           customerId: id,
           roomId,
           rateId: rateId || undefined,
-          ...(Number(price) > 0 ? { agreedPrice: Number(price) } : {}),
           checkIn: toApiDate(checkIn),
           checkOut: toApiDate(checkOut),
           adults: Number(adults),
@@ -1194,12 +1174,6 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
               )}
               {room && !hasVariants(room) && (
                 <p className="border bg-muted/40 p-3 text-xs text-muted-foreground sm:col-span-2">Price: <span className="font-semibold text-foreground">{roomPriceHint(room)}</span></p>
-              )}
-              {room && (!hasVariants(room) || rateId) && (
-                <label className="text-sm font-medium sm:col-span-2">Price per {unitWord(pricing?.unitName)} <span className="font-normal text-muted-foreground">(optional)</span>
-                  <input type="number" min="0" inputMode="decimal" className="input mt-1.5" value={price} placeholder={String(roomPricing(room, rateId, checkIn, checkOut)?.unitPrice ?? "")} onChange={(e) => setPrice(e.target.value)} />
-                  <span className="mt-1 block text-xs font-normal text-muted-foreground">Leave blank for the rate&apos;s price. Either way the price is fixed for this booking: changing the rate later won&apos;t change it.</span>
-                </label>
               )}
             </Section>
             <Section title="Room terms">
