@@ -67,7 +67,7 @@ type Room = {
 type Service = { id: string; name: string; price: string | number; unit: { name: string } };
 type FolioLineItem = {
   id: string;
-  source: "ROOM" | "SERVICE" | "POS_ORDER" | "AD_HOC" | "DISCOUNT";
+  source: "ROOM" | "SERVICE" | "POS_ORDER" | "AD_HOC" | "DISCOUNT" | "BREAKFAST";
   label: string;
   amount: string | number;
   quantity: number;
@@ -78,6 +78,8 @@ type FolioLineItem = {
   taxTreatment?: "STANDARD" | "ZERO_RATED" | "EXEMPT" | null;
 };
 type PaymentMethod = { id: string; name: string; requiresReference: boolean };
+// A B&B rate's breakfast share, billed beside its room line (managed with the room, not removable).
+const isRateBreakfast = (item: FolioLineItem) => item.source === "BREAKFAST" && Boolean(item.sourceRefId?.startsWith("RATE_BREAKFAST:"));
 type FolioPayment = { id: string; kind: "DEPOSIT" | "SETTLEMENT"; paymentMethod: PaymentMethod; amount: string | number; reference: string | null; createdAt: string; appliesToLineId?: string | null; appliesToRoom?: boolean };
 type Folio = { id: string; folioNo: string; status: "OPEN" | "SETTLED"; lineItems: FolioLineItem[]; payments: FolioPayment[]; creditAmount?: string | number; creditReason?: string | null; creditExpectedAt?: string | null; creditOutstanding?: number };
 type Guest = { id: string; name: string; idNumber: string | null; notes: string | null; addedAt: string };
@@ -1337,6 +1339,10 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
   const [serviceQty, setServiceQty] = useState("1");
   const [adHocLabel, setAdHocLabel] = useState("");
   const [adHocAmount, setAdHocAmount] = useState("");
+  const [breakfastAdults, setBreakfastAdults] = useState("0");
+  const [breakfastKids, setBreakfastKids] = useState(String(reservation.children || 1));
+  const [breakfastMornings, setBreakfastMornings] = useState("1");
+  const [breakfastPrices, setBreakfastPrices] = useState<{ adult: number; child: number } | null>(null);
   const [guestName, setGuestName] = useState("");
   const [guestIdNumber, setGuestIdNumber] = useState("");
   const [guestCharge, setGuestCharge] = useState("");
@@ -1377,7 +1383,10 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
   }, [reservation.folio]);
 
   useEffect(() => {
-    api<{ profile: (BizTax & NonNullable<DocProfile>) | null }>("/business-profile").then((r) => { setBizTax(r.profile); setDocProfile(r.profile); }).catch(() => {});
+    api<{ profile: (BizTax & NonNullable<DocProfile> & { breakfastAdultPrice?: string | number | null; breakfastChildPrice?: string | number | null }) | null }>("/business-profile").then((r) => {
+      setBizTax(r.profile); setDocProfile(r.profile);
+      setBreakfastPrices({ adult: Number(r.profile?.breakfastAdultPrice ?? 0), child: Number(r.profile?.breakfastChildPrice ?? 0) });
+    }).catch(() => {});
     api<{ services: Service[] }>("/services").then((r) => setServices(r.services)).catch(() => {});
     api<{ methods: (PaymentMethod & { code: string })[] }>("/payment-methods?activeOnly=true").then((r) => {
       // Room Charge only makes sense as a way to bill a POS order to this
@@ -1518,6 +1527,20 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
     }
   }
 
+  async function addBreakfast(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await at(`/reception/reservations/${reservation.id}/folio/breakfast`, { method: "POST", body: JSON.stringify({ adults: Number(breakfastAdults) || 0, children: Number(breakfastKids) || 0, mornings: Number(breakfastMornings) || 1 }) });
+      toast.success("Breakfast added to folio.");
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not add breakfast");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function removeCharge(lineItemId: string) {
     try {
       await at(`/reception/reservations/${reservation.id}/folio/charges/${lineItemId}`, { method: "DELETE" });
@@ -1650,7 +1673,7 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
                                 <LuPrinter className="size-4" />
                               </button>
                             )}
-                            {item.source !== "ROOM" && item.source !== "DISCOUNT" && <button onClick={() => void removeCharge(item.id)} className="text-xs text-destructive hover:underline">Remove</button>}
+                            {item.source !== "ROOM" && item.source !== "DISCOUNT" && !isRateBreakfast(item) && <button onClick={() => void removeCharge(item.id)} className="text-xs text-destructive hover:underline">Remove</button>}
                           </div>
                         </td>
                       </tr>
@@ -1699,7 +1722,7 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
                 </div>
                 {termsOpen && (
                   <div className="mt-3 space-y-3">
-                    <RoomTermsFields value={terms} onChange={setTerms} roomTotal={totals.charges > 0 ? reservation.folio?.lineItems.filter((l) => l.source === "ROOM").reduce((sum, l) => sum + Number(l.amount) * l.quantity, 0) : undefined} units={reservation.folio?.lineItems.filter((l) => l.source === "ROOM").reduce((sum, l) => sum + Number(l.quantity), 0) || 1} unitWord="night" />
+                    <RoomTermsFields value={terms} onChange={setTerms} roomTotal={totals.charges > 0 ? reservation.folio?.lineItems.filter((l) => l.source === "ROOM" || isRateBreakfast(l)).reduce((sum, l) => sum + Number(l.amount) * l.quantity, 0) : undefined} units={reservation.folio?.lineItems.filter((l) => l.source === "ROOM").reduce((sum, l) => sum + Number(l.quantity), 0) || 1} unitWord="night" />
                     <button type="button" disabled={busy} onClick={() => void saveTerms()} className="inline-flex items-center gap-2 rounded-sm bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-60">{busy && <LuLoaderCircle className="animate-spin" />} Save room terms</button>
                   </div>
                 )}
@@ -1715,6 +1738,28 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
                   <button disabled={busy || !serviceId} className="rounded-sm bg-secondary px-3 text-xs font-semibold text-secondary-foreground disabled:opacity-60">Add</button>
                 </form>
               </FieldGroup>
+              {reservation.status === "CHECKED_IN" && (() => {
+                const adults = Number(breakfastAdults) || 0;
+                const kids = Number(breakfastKids) || 0;
+                const mornings = Number(breakfastMornings) || 1;
+                const priced = breakfastPrices && (adults === 0 || breakfastPrices.adult > 0) && (kids === 0 || breakfastPrices.child > 0);
+                const total = breakfastPrices ? (adults * breakfastPrices.adult + kids * breakfastPrices.child) * mornings : 0;
+                return (
+                  <FieldGroup title="Add breakfast">
+                    <form onSubmit={addBreakfast} className="flex flex-wrap items-end gap-2 sm:col-span-2">
+                      <label className="text-xs font-medium">Kids<input type="number" min="0" className="input mt-1 w-20" value={breakfastKids} onChange={(e) => setBreakfastKids(e.target.value)} /></label>
+                      <label className="text-xs font-medium">Adults<input type="number" min="0" className="input mt-1 w-20" value={breakfastAdults} onChange={(e) => setBreakfastAdults(e.target.value)} /></label>
+                      <label className="text-xs font-medium">Mornings<input type="number" min="1" className="input mt-1 w-20" value={breakfastMornings} onChange={(e) => setBreakfastMornings(e.target.value)} /></label>
+                      <button disabled={busy || adults + kids < 1 || !priced} className="rounded-sm bg-secondary px-3 py-2 text-xs font-semibold text-secondary-foreground disabled:opacity-60">Add{total > 0 ? ` ${formatKes(total)}` : ""}</button>
+                      <p className="w-full text-xs text-muted-foreground">
+                        {breakfastPrices && (breakfastPrices.adult > 0 || breakfastPrices.child > 0)
+                          ? `Kids ${formatKes(breakfastPrices.child)}, adults ${formatKes(breakfastPrices.adult)} per morning. Counted as restaurant sales.`
+                          : "Set the breakfast prices in Room Management > Breakfast first."}
+                      </p>
+                    </form>
+                  </FieldGroup>
+                );
+              })()}
               <FieldGroup title="Add one-time charge">
                 <form onSubmit={addAdHocCharge} className="flex gap-2 sm:col-span-2">
                   <input placeholder="Description" className="input flex-1" value={adHocLabel} onChange={(e) => setAdHocLabel(e.target.value)} />

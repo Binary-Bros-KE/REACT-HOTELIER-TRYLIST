@@ -4,6 +4,7 @@ import {
   LuBedDouble,
   LuCircleAlert,
   LuCircleCheck,
+  LuCoffee,
   LuDoorOpen,
   LuLoaderCircle,
   LuPencil,
@@ -51,7 +52,8 @@ type Stay = {
   folio: Folio | null;
 };
 type UnitOption = { id: string; name: string; systemKey?: string | null; measurementKind?: string | null };
-type RateOption = { id: string; name: string; price: string | number; mealPlan?: MealPlan | null; unit: UnitOption | null };
+type RateOption = { id: string; name: string; price: string | number; mealPlan?: MealPlan | null; breakfastAdults?: number; unit: UnitOption | null };
+type BreakfastSettings = { breakfastAdultPrice: string | number | null; breakfastChildPrice: string | number | null; breakfastLocationId: string | null };
 type AuditEmployee = { id: string; firstName: string; lastName: string } | null;
 type Room = {
   id: string;
@@ -100,7 +102,7 @@ type RoomType = {
 type MealPlan = "ROOM_ONLY" | "BED_AND_BREAKFAST" | "HALF_BOARD" | "FULL_BOARD";
 const MEAL_PLANS: [MealPlan, string][] = [["ROOM_ONLY", "Room only (no breakfast)"], ["BED_AND_BREAKFAST", "Bed & Breakfast"], ["HALF_BOARD", "Half Board (incl. breakfast)"], ["FULL_BOARD", "Full Board (incl. breakfast)"]];
 const mealPlanLabel = (plan: MealPlan) => ({ ROOM_ONLY: "room only", BED_AND_BREAKFAST: "B&B", HALF_BOARD: "half board", FULL_BOARD: "full board" })[plan];
-type VariantRow = { name: string; price: string; unitId: string; mealPlan: MealPlan | "" };
+type VariantRow = { name: string; price: string; unitId: string; mealPlan: MealPlan | ""; breakfastAdults: string };
 type TypeForm = {
   name: string;
   description: string;
@@ -127,7 +129,7 @@ const emptyTypeForm: TypeForm = {
   isActive: true,
   variants: [],
 };
-const emptyVariant: VariantRow = { name: "", price: "", unitId: "", mealPlan: "" };
+const emptyVariant: VariantRow = { name: "", price: "", unitId: "", mealPlan: "", breakfastAdults: "0" };
 type RoomForm = {
   number: string;
   name: string;
@@ -208,6 +210,8 @@ export default function Rooms() {
   const [bizTax, setBizTax] = useState<BizTax | null>(null);
   const [docProfile, setDocProfile] = useState<DocProfile>(null);
   const [rateCard, setRateCard] = useState<RateCardDocData | null>(null);
+  const [breakfast, setBreakfast] = useState<BreakfastSettings | null>(null);
+  const [showBreakfast, setShowBreakfast] = useState(false);
   const brandBase = useAppSelector((s) => s.tenant.themeBaseColor);
   const brandAccent = useAppSelector((s) => s.tenant.themeAccentColor);
   const [loading, setLoading] = useState(true);
@@ -243,7 +247,9 @@ export default function Rooms() {
   }, [load]);
   useEffect(() => {
     api<{ profile: (BizTax & NonNullable<DocProfile>) | null }>("/business-profile").then((r) => { setBizTax(r.profile); setDocProfile(r.profile); }).catch(() => {});
+    api<{ settings: BreakfastSettings }>("/rooms/breakfast").then((r) => setBreakfast(r.settings)).catch(() => {});
   }, []);
+  const adultBreakfastPrice = Number(breakfast?.breakfastAdultPrice ?? 0);
 
   /** The A4 hand-out price list: every active room type with its rates, priced as the system sells them. */
   function printRateCard() {
@@ -390,7 +396,7 @@ export default function Rooms() {
       taxChoice: taxChoiceOf(type),
       taxRate: type.taxRate != null ? String(Number(type.taxRate)) : "",
       isActive: type.isActive,
-      variants: type.rates.map((r) => ({ name: r.name, price: String(Number(r.price)), unitId: r.unit?.id ?? "", mealPlan: r.mealPlan ?? "" })),
+      variants: type.rates.map((r) => ({ name: r.name, price: String(Number(r.price)), unitId: r.unit?.id ?? "", mealPlan: r.mealPlan ?? "", breakfastAdults: String(r.breakfastAdults ?? 0) })),
     });
   }
   function setVariant(index: number, patch: Partial<VariantRow>) {
@@ -427,7 +433,7 @@ export default function Rooms() {
               .split(",")
               .map((item) => item.trim())
               .filter(Boolean),
-            rates: typeForm.variants.map((v) => ({ name: v.name.trim(), price: Number(v.price), unitId: v.unitId, mealPlan: v.mealPlan || undefined })),
+            rates: typeForm.variants.map((v) => ({ name: v.name.trim(), price: Number(v.price), unitId: v.unitId, mealPlan: v.mealPlan || undefined, breakfastAdults: v.mealPlan && v.mealPlan !== "ROOM_ONLY" ? Number(v.breakfastAdults) || 0 : 0 })),
             ...(hasVariants ? {} : { baseRate: Number(typeForm.price), priceUnitId: typeForm.unitId }),
             ...taxPayload(typeForm.taxChoice, typeForm.taxRate),
           }),
@@ -508,6 +514,7 @@ export default function Rooms() {
           </label>
           <div className="flex gap-2">
             <ActionButton tone="neutral" icon={<LuPrinter />} onClick={printRateCard}>Rate card</ActionButton>
+            <ActionButton tone="neutral" icon={<LuCoffee />} onClick={() => setShowBreakfast(true)}>Breakfast</ActionButton>
             <ActionButton tone="neutral" icon={<LuSettings2 />} onClick={() => setShowTypes(true)}>Room types</ActionButton>
             <ActionButton tone="primary" icon={<LuPlus />} onClick={openCreate}>Add room</ActionButton>
           </div>
@@ -630,6 +637,14 @@ export default function Rooms() {
         </ModalShell>
       )}
 
+      {showBreakfast && (
+        <BreakfastSettingsModal
+          settings={breakfast}
+          onClose={() => setShowBreakfast(false)}
+          onSaved={(saved) => { setBreakfast(saved); setShowBreakfast(false); setNotice("Breakfast settings saved."); }}
+        />
+      )}
+
       {showTypes && (
         <ModalShell
           size="xl"
@@ -687,6 +702,26 @@ export default function Rooms() {
                           <option value="" disabled>Meals included…</option>
                           {MEAL_PLANS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                         </select>
+                        {v.mealPlan && v.mealPlan !== "ROOM_ONLY" && (() => {
+                          // The breakfast share of the price is billed apart and counted for the restaurant.
+                          const count = Number(v.breakfastAdults) || 0;
+                          const share = count * adultBreakfastPrice;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <label className="flex items-center gap-1.5 text-xs font-medium">
+                                Adult breakfasts in this price
+                                <input type="number" min="0" max="20" value={v.breakfastAdults} onChange={(e) => setVariant(i, { breakfastAdults: e.target.value })} className="input w-16" />
+                              </label>
+                              <span className="text-[11px] text-muted-foreground">
+                                {count === 0
+                                  ? "0 = breakfast stays inside the room price"
+                                  : adultBreakfastPrice > 0
+                                    ? `Room ${formatKes(Math.max(0, Number(v.price || 0) - share))} + breakfast ${formatKes(share)} (restaurant) per night`
+                                    : "Set the breakfast price (Breakfast button) to split it out"}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     ))}
                   </div>
@@ -910,5 +945,59 @@ function Field({
       {label}
       <span className="mt-1.5 block">{children}</span>
     </label>
+  );
+}
+
+/** The property's breakfast prices and which location's sales breakfast counts as. A B&B
+ * rate's breakfast share (Adult breakfasts in this price x the adult price) is billed apart
+ * from the room; kids' and extra breakfasts are added on the stay at these prices. */
+function BreakfastSettingsModal({ settings, onClose, onSaved }: { settings: BreakfastSettings | null; onClose: () => void; onSaved: (settings: BreakfastSettings) => void }) {
+  const [adult, setAdult] = useState(settings?.breakfastAdultPrice != null ? String(Number(settings.breakfastAdultPrice)) : "");
+  const [child, setChild] = useState(settings?.breakfastChildPrice != null ? String(Number(settings.breakfastChildPrice)) : "");
+  const [locationId, setLocationId] = useState(settings?.breakfastLocationId ?? "");
+  const [locations, setLocations] = useState<{ id: string; name: string; type: string }[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    api<{ locations: { id: string; name: string; type: string }[] }>("/locations").then((r) => {
+      setLocations(r.locations);
+      // A new setup defaults to the restaurant.
+      if (!settings?.breakfastLocationId) setLocationId((current) => current || r.locations.find((l) => l.type === "RESTAURANT")?.id || "");
+    }).catch(() => {});
+  }, [settings?.breakfastLocationId]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setProblem("");
+    try {
+      const result = await api<{ settings: BreakfastSettings }>("/rooms/breakfast", { method: "PUT", body: JSON.stringify({ breakfastAdultPrice: adult, breakfastChildPrice: child, breakfastLocationId: locationId }) });
+      onSaved(result.settings);
+    } catch (cause) {
+      setProblem(cause instanceof Error ? cause.message : "Could not save breakfast settings");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalShell size="sm" kicker="Room Management" title="Breakfast" subtitle="Breakfast is billed apart from the room and counted as the restaurant's sales." onClose={onClose}>
+      <form onSubmit={save} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs font-medium">Adult breakfast (KSh)<input type="number" min="0" step="0.01" value={adult} onChange={(e) => setAdult(e.target.value)} placeholder="e.g. 1200" className="input mt-1 w-full" /></label>
+          <label className="text-xs font-medium">Kids breakfast (KSh)<input type="number" min="0" step="0.01" value={child} onChange={(e) => setChild(e.target.value)} placeholder="e.g. 650" className="input mt-1 w-full" /></label>
+        </div>
+        <label className="block text-xs font-medium">
+          Breakfast sales count for
+          <select value={locationId} onChange={(e) => setLocationId(e.target.value)} className="input mt-1 w-full">
+            <option value="">The stay's own location (reception)</option>
+            {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </label>
+        <p className="text-[11px] text-muted-foreground">On each B&amp;B rate, set how many adult breakfasts its price includes (Room types). From the next check-in, the bill shows the room and the breakfast as two lines. Kids' breakfast is added on the stay with Add breakfast.</p>
+        {problem && <p className="text-xs font-semibold text-destructive">{problem}</p>}
+        <button disabled={saving} className="inline-flex items-center gap-2 rounded-sm bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-60">{saving && <LuLoaderCircle className="animate-spin" />} Save</button>
+      </form>
+    </ModalShell>
   );
 }

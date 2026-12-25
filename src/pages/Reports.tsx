@@ -60,6 +60,7 @@ type RevenueBreakdown = {
   totalSoldValue?: number
   grossPosSales?: number
   roomGross?: number
+  breakfastSales?: number
   invoiceGross?: number
   invoiceCount?: number
   cashCollected?: number
@@ -412,6 +413,7 @@ export default function Reports() {
                 <p className="mt-1">
                   <span className="font-semibold">{formatKes(report.revenueBreakdown.grossPosSales ?? 0)}</span> POS and services sold
                   {' + '}<span className="font-semibold">{formatKes(report.revenueBreakdown.roomGross ?? 0)}</span> room charges
+                  {(report.revenueBreakdown.breakfastSales ?? 0) > 0 && <>{' + '}<span className="font-semibold">{formatKes(report.revenueBreakdown.breakfastSales ?? 0)}</span> room breakfast (restaurant)</>}
                   {' + '}<span className="font-semibold">{formatKes(report.revenueBreakdown.serviceCenterCash)}</span> memberships
                   {' + '}<span className="font-semibold">{formatKes(report.revenueBreakdown.invoiceGross ?? 0)}</span> invoices
                   {' = '}<span className="font-semibold text-secondary">{formatKes(report.revenueBreakdown.totalSoldValue ?? 0)}</span>
@@ -431,6 +433,13 @@ export default function Reports() {
                     <p className="mt-0.5 font-semibold">{formatKes(report.revenueBreakdown.roomSalesValue ?? 0)}</p>
                     <p className="text-[11px] text-muted-foreground">{report.revenueBreakdown.roomSalesCount ?? 0} stay{(report.revenueBreakdown.roomSalesCount ?? 0) === 1 ? '' : 's'} charged</p>
                   </div>
+                  {(report.revenueBreakdown.breakfastSales ?? 0) > 0 && (
+                    <div className="rounded-sm border bg-card p-2.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Room Breakfast</p>
+                      <p className="mt-0.5 font-semibold">{formatKes(report.revenueBreakdown.breakfastSales ?? 0)}</p>
+                      <p className="text-[11px] text-muted-foreground">Billed to rooms, counted as restaurant sales</p>
+                    </div>
+                  )}
                   <div className="rounded-sm border bg-card p-2.5">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Room Discounts</p>
                     <p className="mt-0.5 font-semibold">{formatKes(report.revenueBreakdown.roomDiscountsGiven ?? 0)}</p>
