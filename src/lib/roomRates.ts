@@ -44,11 +44,12 @@ export type RoomPricing = { unitPrice: number; unitName: string | null; quantity
  * The price of a stay. Returns null while a variant room has no variant picked
  * (the caller must force a choice); variant-less rooms use the room's own price.
  */
-export function roomPricing(room: RatedRoom, rateId: string, checkIn: string, checkOut: string, headcount = 1): RoomPricing | null {
+/** agreedPrice: the booking's own price per unit (agreed with the guest, or frozen at booking), used instead of the rate's. */
+export function roomPricing(room: RatedRoom, rateId: string, checkIn: string, checkOut: string, headcount = 1, agreedPrice?: number | null): RoomPricing | null {
   const rates = room.roomType.rates ?? []
   const rate = rates.length > 0 ? rates.find((r) => r.id === rateId) : undefined
   if (rates.length > 0 && !rate) return null
-  const unitPrice = rate ? Number(rate.price) : Number(room.nightlyRate)
+  const unitPrice = agreedPrice != null && agreedPrice > 0 ? agreedPrice : rate ? Number(rate.price) : Number(room.nightlyRate)
   const unit = rate ? rate.unit : room.roomType.priceUnit ?? null
   const quantity = unitQuantity(unit, checkIn, checkOut, headcount)
   return { unitPrice, unitName: unit?.name ?? null, quantity, total: unitPrice * quantity, rateName: rate?.name ?? null, hourly: isHourlyUnit(unit) }
