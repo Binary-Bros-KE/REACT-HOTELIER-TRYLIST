@@ -1373,6 +1373,12 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
   const [breakfastAdults, setBreakfastAdults] = useState("0");
   const [breakfastKids, setBreakfastKids] = useState(String(reservation.children || 1));
   const [breakfastMornings, setBreakfastMornings] = useState("1");
+  // Usually the next morning (local date, so a late-night entry still means tomorrow).
+  const [breakfastFirstMorning, setBreakfastFirstMorning] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [breakfastPrices, setBreakfastPrices] = useState<{ adult: number; child: number } | null>(null);
   const [guestName, setGuestName] = useState("");
   const [guestIdNumber, setGuestIdNumber] = useState("");
@@ -1564,7 +1570,7 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
     e.preventDefault();
     setBusy(true);
     try {
-      await at(`/reception/reservations/${reservation.id}/folio/breakfast`, { method: "POST", body: JSON.stringify({ adults: Number(breakfastAdults) || 0, children: Number(breakfastKids) || 0, mornings: Number(breakfastMornings) || 1 }) });
+      await at(`/reception/reservations/${reservation.id}/folio/breakfast`, { method: "POST", body: JSON.stringify({ adults: Number(breakfastAdults) || 0, children: Number(breakfastKids) || 0, mornings: Number(breakfastMornings) || 1, firstMorning: breakfastFirstMorning || undefined }) });
       toast.success("Breakfast added to folio.");
       onChanged();
     } catch (e) {
@@ -1783,6 +1789,7 @@ function StayModal({ reservation, rooms, at, onClose, onChanged, onCheckedOut }:
                       <label className="text-xs font-medium">Kids<input type="number" min="0" className="input mt-1 w-20" value={breakfastKids} onChange={(e) => setBreakfastKids(e.target.value)} /></label>
                       <label className="text-xs font-medium">Adults<input type="number" min="0" className="input mt-1 w-20" value={breakfastAdults} onChange={(e) => setBreakfastAdults(e.target.value)} /></label>
                       <label className="text-xs font-medium">Mornings<input type="number" min="1" className="input mt-1 w-20" value={breakfastMornings} onChange={(e) => setBreakfastMornings(e.target.value)} /></label>
+                      <label className="text-xs font-medium">First morning<input type="date" className="input mt-1 w-36" value={breakfastFirstMorning} onChange={(e) => setBreakfastFirstMorning(e.target.value)} /></label>
                       <button disabled={busy || adults + kids < 1 || !priced} className="rounded-sm bg-secondary px-3 py-2 text-xs font-semibold text-secondary-foreground disabled:opacity-60">Add{total > 0 ? ` ${formatKes(total)}` : ""}</button>
                       <p className="w-full text-xs text-muted-foreground">
                         {breakfastPrices && (breakfastPrices.adult > 0 || breakfastPrices.child > 0)

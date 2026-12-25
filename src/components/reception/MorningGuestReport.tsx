@@ -24,7 +24,7 @@ type InHouseStay = {
   group: { name: string } | null
   roomSaleType?: 'PAID' | 'COMPLIMENTARY'
   folio: {
-    lineItems: { amount: string | number; quantity: number; taxRate?: string | number | null; taxMode?: 'INCLUSIVE' | 'EXCLUSIVE' | null; taxTreatment?: 'STANDARD' | 'ZERO_RATED' | 'EXEMPT' | null }[]
+    lineItems: { source?: string; label?: string; sourceRefId?: string | null; createdAt?: string; amount: string | number; quantity: number; taxRate?: string | number | null; taxMode?: 'INCLUSIVE' | 'EXCLUSIVE' | null; taxTreatment?: 'STANDARD' | 'ZERO_RATED' | 'EXEMPT' | null }[]
     payments: { amount: string | number }[]
     creditAmount?: string | number
     creditOutstanding?: number
@@ -39,6 +39,51 @@ const MEAL_PLAN_LABELS: Record<MealPlan, string> = {
 }
 // Half and full board include breakfast too.
 const hasBreakfast = (plan: MealPlan) => plan !== 'ROOM_ONLY'
+
+// Whole days since 1970 for a YYYY-MM-DD date, to compare mornings.
+const dayNo = (ymd: string) => Math.round(Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)) - 1, Number(ymd.slice(8, 10))) / 86_400_000)
+const localYmd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** Who eats breakfast on `morning` for a stay: the adults its rate includes (B&B etc.) plus the
+ * breakfasts added on the stay for that morning (Add breakfast). A rate with no breakfast split
+ * set counts every guest, as before, unless kids' breakfast was added (then the kids are those). */
+function breakfastFor(stay: InHouseStay, morning: string) {
+  const target = dayNo(morning)
+  let addedAdults = 0
+  let addedKids = 0
+  let rateAdults: number | null = null
+  for (const line of stay.folio?.lineItems ?? []) {
+    if (line.source !== 'BREAKFAST') continue
+    if (line.sourceRefId?.startsWith('RATE_BREAKFAST:')) {
+      const m = /\((\d+) adults?\)/.exec(line.label ?? '')
+      if (m) rateAdults = Math.max(rateAdults ?? 0, Number(m[1]))
+      continue
+    }
+    // ADDED_BREAKFAST:<ADULTS|KIDS>:<count>:<first morning>:<mornings>; lines added before that
+    // was recorded read the label and start the morning after they were added.
+    let kind: string | undefined, count = 0, first = 0, mornings = 0
+    const ref = line.sourceRefId?.split(':')
+    if (ref?.[0] === 'ADDED_BREAKFAST') {
+      [kind, count, first, mornings] = [ref[1], Number(ref[2]), dayNo(ref[3]), Number(ref[4])]
+    } else {
+      const m = /^(Adult|Kids) breakfast - (\d+) x (\d+) morning/.exec(line.label ?? '')
+      if (!m || !line.createdAt) continue
+      ;[kind, count, first, mornings] = [m[1] === 'Kids' ? 'KIDS' : 'ADULTS', Number(m[2]), dayNo(localYmd(new Date(line.createdAt))) + 1, Number(m[3])]
+    }
+    if (target < first || target >= first + mornings) continue
+    if (kind === 'KIDS') addedKids += count
+    else addedAdults += count
+  }
+  const plan = hasBreakfast(stay.mealPlan)
+  const adults = (plan ? rateAdults ?? stay.adults : 0) + addedAdults
+  const kids = (plan && rateAdults == null && addedKids === 0 ? stay.children : 0) + addedKids
+  const total = adults + kids
+  let text = 'No'
+  if (plan && rateAdults == null && addedAdults + addedKids === 0) text = 'YES'
+  else if (total > 0) text = adults === 0 ? `Kids only (${kids})` : `${plural(adults, 'adult')}${kids ? ` + ${plural(kids, 'kid')}` : ''}`
+  return { total, text }
+}
 
 // checkIn / checkOut are plain dates stored at UTC midnight.
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-KE', { timeZone: 'UTC', day: 'numeric', month: 'short' })
@@ -66,8 +111,10 @@ function paymentStatus(stay: InHouseStay, bizTax: BizTax | null): ReportPillCell
 function buildDoc(stays: InHouseStay[], date: string | undefined, bizTax: BizTax | null): ReportDocData {
   const rows = [...stays].sort((a, b) => a.room.number.localeCompare(b.room.number, undefined, { numeric: true }))
   const pax = (s: InHouseStay) => s.adults + s.children
-  const breakfast = rows.filter((s) => hasBreakfast(s.mealPlan))
   const now = new Date()
+  const morning = date ?? localYmd(now)
+  const meals = new Map(rows.map((s) => [s, breakfastFor(s, morning)]))
+  const breakfastRooms = rows.filter((s) => meals.get(s)!.total > 0)
   return {
     reportTitle: 'Morning Guest Report',
     kicker: 'RECEPTION',
@@ -78,12 +125,12 @@ function buildDoc(stays: InHouseStay[], date: string | undefined, bizTax: BizTax
     cards: [
       { label: date ? 'ROOMS' : 'ROOMS IN HOUSE', value: String(rows.length) },
       { label: 'GUESTS', value: String(rows.reduce((n, s) => n + pax(s), 0)) },
-      { label: 'BREAKFAST', value: String(breakfast.reduce((n, s) => n + pax(s), 0)), hint: `${breakfast.length} room${breakfast.length === 1 ? '' : 's'}` },
-      { label: 'NO BREAKFAST', value: String(rows.length - breakfast.length), hint: 'rooms, room only' },
+      { label: 'BREAKFAST', value: String(breakfastRooms.reduce((n, s) => n + meals.get(s)!.total, 0)), hint: plural(breakfastRooms.length, 'room') },
+      { label: 'NO BREAKFAST', value: String(rows.length - breakfastRooms.length), hint: 'rooms' },
     ],
     sections: [{
       title: date ? 'Guests at breakfast' : 'Guests in house',
-      note: 'Breakfast comes from each stay\'s meal plan (set on the room rate), not from the rate\'s name. Half and full board include breakfast.',
+      note: 'Breakfast comes from each stay\'s meal plan (set on the room rate), not from the rate\'s name, plus breakfasts added on the stay for this morning. Half and full board include breakfast.',
       columns: [
         { label: 'Room', flex: 0.7 },
         { label: 'Guest', flex: 2.6 },
@@ -109,7 +156,7 @@ function buildDoc(stays: InHouseStay[], date: string | undefined, bizTax: BizTax
           `${s.adults}${s.children ? ` + ${s.children}` : ''}`,
           { head: `${day(s.checkIn)} - ${day(s.checkOut)}`, lines: [s.reservationNo] },
           { head: MEAL_PLAN_LABELS[s.mealPlan], lines: s.rateName ? [s.rateName] : [] },
-          hasBreakfast(s.mealPlan) ? 'YES' : 'No',
+          meals.get(s)!.text,
           paymentStatus(s, bizTax),
         ]
       }),
