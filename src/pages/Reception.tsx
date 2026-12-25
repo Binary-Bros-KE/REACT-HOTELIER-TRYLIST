@@ -1294,6 +1294,11 @@ function NewGuestModal({ customers, rooms, at, onClose, onDone, onCustomerCreate
                 ["Guests", `${adults} adult${Number(adults) === 1 ? "" : "s"}${Number(children) > 0 ? `, ${children} child${Number(children) === 1 ? "" : "ren"}` : ""}`],
                 ["Room sale", terms.roomSaleType === "COMPLIMENTARY" ? "Complimentary" : roomOff > 0 ? `Paid — ${formatKes(roomOff)} discount` : "Paid"],
                 ["Room total", room ? formatKes(roomGross - roomOff) : "—"],
+                // Kids' breakfast is billed on its own line at check-in, beside the room.
+                ...(kidsBreakfastCount > 0 ? [
+                  ["Kids breakfast", `${kidsBreakfastCount} x ${formatKes(kidsBreakfastPrice)} x ${kidsMornings} morning${kidsMornings === 1 ? "" : "s"} = ${formatKes(kidsBreakfastCount * kidsBreakfastPrice * kidsMornings)}`],
+                  ["Total", formatKes(roomGross - roomOff + kidsBreakfastCount * kidsBreakfastPrice * kidsMornings)],
+                ] as const : []),
                 ["Deposit", deposit.amount.trim() && Number(deposit.amount) > 0 ? formatKes(Number(deposit.amount)) : "None"],
               ] as const).map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 px-3 py-2"><span className="text-muted-foreground">{k}</span><span className="text-right font-semibold">{v}</span></div>
