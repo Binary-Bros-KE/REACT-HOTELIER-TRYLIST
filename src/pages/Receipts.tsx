@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LuBan, LuCalendarDays, LuChevronLeft, LuChevronRight, LuCircleAlert, LuLoaderCircle, LuMapPin, LuPrinter, LuReceiptText, LuSearch, LuUserRound, LuWallet } from 'react-icons/lu'
 import { useLocation } from 'react-router-dom'
+import SearchModeToggle, { MIN_CODE_LENGTH, type SearchMode } from '@/components/ui/SearchModeToggle'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/components/ui/Toast'
@@ -107,6 +108,8 @@ export default function Receipts({ channel }: { channel?: 'FOOD' | 'PRODUCTS' | 
   const [profile, setProfile] = useState<ReceiptProfile>(null)
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
   const [search, setSearch] = useState('')
+  // "code": look a payment code up across every sale, whatever the period and status filters.
+  const [searchMode, setSearchMode] = useState<SearchMode>('text')
   // The search runs on the server, across every order - typing waits a moment first.
   const [serverSearch, setServerSearch] = useState('')
   useEffect(() => {
@@ -156,14 +159,17 @@ export default function Receipts({ channel }: { channel?: 'FOOD' | 'PRODUCTS' | 
       if (channel) query += `&channel=${channel}`
       if (overridesOnly) query += '&overridden=true'
       if (employeeFilter) query += `&employeeId=${employeeFilter}`
-      if (periodMode === 'shift' && shiftDate) query += `&shiftDate=${shiftDate}`
+      // Until the code is long enough the list stays as filtered, without the text search.
+      const byCode = searchMode === 'code' && serverSearch.length >= MIN_CODE_LENGTH
+      if (byCode) query += `&code=${encodeURIComponent(serverSearch)}`
+      else if (periodMode === 'shift' && shiftDate) query += `&shiftDate=${shiftDate}`
       else if (periodMode === 'custom') {
         if (dateFrom) query += `&from=${dateFrom}`
         if (dateTo) query += `&to=${dateTo}`
       }
-      if (statusFilter !== 'ALL') query += `&status=${statusFilter}`
-      if (paymentFilter !== 'ALL') query += `&paymentStatus=${paymentFilter}`
-      if (serverSearch) query += `&search=${encodeURIComponent(serverSearch)}`
+      if (!byCode && statusFilter !== 'ALL') query += `&status=${statusFilter}`
+      if (!byCode && paymentFilter !== 'ALL') query += `&paymentStatus=${paymentFilter}`
+      if (searchMode === 'text' && serverSearch) query += `&search=${encodeURIComponent(serverSearch)}`
       const [register, profileResponse, locationResponse, employeeResponse, methodsResponse] = await Promise.all([
         api<{ orders: ReceiptRow[]; total: number; summary: RegisterSummary }>(`/pos/orders/register?page=${page}&pageSize=${PAGE_SIZE}${query}`),
         api<{ profile: ReceiptProfile }>('/business-profile'),
@@ -186,10 +192,10 @@ export default function Receipts({ channel }: { channel?: 'FOOD' | 'PRODUCTS' | 
     } finally {
       setLoading(false)
     }
-  }, [effectiveLocationId, channel, overridesOnly, statusFilter, paymentFilter, employeeFilter, periodMode, shiftDate, dateFrom, dateTo, serverSearch, page, toast])
+  }, [effectiveLocationId, channel, overridesOnly, statusFilter, paymentFilter, employeeFilter, periodMode, shiftDate, dateFrom, dateTo, serverSearch, searchMode, page, toast])
 
   // A new filter starts again from the newest receipts.
-  useEffect(() => { setPage(1) }, [effectiveLocationId, channel, overridesOnly, statusFilter, paymentFilter, employeeFilter, periodMode, shiftDate, dateFrom, dateTo, serverSearch])
+  useEffect(() => { setPage(1) }, [effectiveLocationId, channel, overridesOnly, statusFilter, paymentFilter, employeeFilter, periodMode, shiftDate, dateFrom, dateTo, serverSearch, searchMode])
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   useEffect(() => { void load() }, [load])
@@ -241,10 +247,10 @@ export default function Receipts({ channel }: { channel?: 'FOOD' | 'PRODUCTS' | 
           </div>
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Search
+              <span className="flex items-center justify-between gap-2">Search <SearchModeToggle mode={searchMode} onChange={setSearchMode} textLabel="Order" /></span>
               <span className="relative">
                 <LuSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <TouchInput value={search} onValueChange={setSearch} placeholder="Order #, table, or customer…" className="input pl-9 font-normal normal-case tracking-normal" />
+                <TouchInput value={search} onValueChange={setSearch} placeholder={searchMode === 'code' ? 'M-Pesa / card code - every sale, any date' : 'Order #, table, or customer…'} className="input pl-9 font-normal normal-case tracking-normal" />
               </span>
             </label>
 

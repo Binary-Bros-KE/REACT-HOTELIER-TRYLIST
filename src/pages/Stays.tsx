@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { LuCircleAlert, LuCircleCheck, LuEye, LuLoaderCircle, LuSearch } from 'react-icons/lu'
+import SearchModeToggle, { MIN_CODE_LENGTH, type SearchMode } from '@/components/ui/SearchModeToggle'
 import { api } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import { cn } from '@/lib/utils'
@@ -151,6 +152,8 @@ export default function Stays() {
   const toast = useToast()
   const [stays, setStays] = useState<Stay[]>([])
   const [search, setSearch] = useState('')
+  // "code": find the stays a payment code was used on, whatever the status and date filters.
+  const [searchMode, setSearchMode] = useState<SearchMode>('text')
   const [statusFilter, setStatusFilter] = useState('')
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter | ''>('')
   // One day: stays that start on it (the first date of the Stay column).
@@ -170,9 +173,14 @@ export default function Stays() {
     try {
       // Newest check-in date first.
       const query = new URLSearchParams({ sort: 'checkIn' })
-      if (search.trim()) query.set('search', search.trim())
-      if (statusFilter) query.set('status', statusFilter)
-      if (stayFrom) query.set('stayFrom', stayFrom)
+      // Until the code is long enough the list stays as filtered, without the text search.
+      if (searchMode === 'code' && search.trim().length >= MIN_CODE_LENGTH) {
+        query.set('code', search.trim())
+      } else {
+        if (searchMode === 'text' && search.trim()) query.set('search', search.trim())
+        if (statusFilter) query.set('status', statusFilter)
+        if (stayFrom) query.set('stayFrom', stayFrom)
+      }
       const response = await api<{ reservations: Stay[] }>(`/reception/reservations${query.size ? `?${query}` : ''}`)
       setStays(response.reservations)
     } catch (cause) {
@@ -182,7 +190,7 @@ export default function Stays() {
     } finally {
       setLoading(false)
     }
-  }, [search, statusFilter, stayFrom, toast])
+  }, [search, searchMode, statusFilter, stayFrom, toast])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 250)
@@ -240,9 +248,10 @@ export default function Stays() {
             <h2 className="font-display text-xl font-semibold leading-tight">All stays</h2>
             <p className="text-xs text-muted-foreground">{stayFrom ? `Stays starting ${new Date(`${stayFrom}T12:00:00`).toLocaleDateString('en-KE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}.` : 'Active, past, cancelled and no-show — with full folio history.'}</p>
           </div>
+          <SearchModeToggle mode={searchMode} onChange={setSearchMode} textLabel="Stay" />
           <label className="relative sm:w-72">
             <LuSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search guest, reservation no, room…" className="w-full border bg-background py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={searchMode === 'code' ? 'M-Pesa / card code - any stay, any date' : 'Search guest, reservation no, room…'} className="w-full border bg-background py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
           </label>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="border bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring">
             <option value="">All statuses</option>
