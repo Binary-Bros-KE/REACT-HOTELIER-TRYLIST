@@ -244,15 +244,11 @@ export default function Stays() {
 
       <section className="mt-6 overflow-hidden border bg-card shadow-sm">
         <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center">
-          <div className="border-l-4 border-accent pl-3 sm:mr-auto">
-            <h2 className="font-display text-xl font-semibold leading-tight">All stays</h2>
-            <p className="text-xs text-muted-foreground">{stayFrom ? `Stays starting ${new Date(`${stayFrom}T12:00:00`).toLocaleDateString('en-KE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}.` : 'Active, past, cancelled and no-show — with full folio history.'}</p>
-          </div>
-          <SearchModeToggle mode={searchMode} onChange={setSearchMode} textLabel="Stay" />
-          <label className="relative sm:w-72">
+          <label className="relative sm:flex-1">
             <LuSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={searchMode === 'code' ? 'M-Pesa / card code - any stay, any date' : 'Search guest, reservation no, room…'} className="w-full border bg-background py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring" />
           </label>
+          <SearchModeToggle mode={searchMode} onChange={setSearchMode} textLabel="Stay" className="self-start sm:self-stretch [&>button]:px-3" />
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="border bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring">
             <option value="">All statuses</option>
             {STATUSES.map((s) => <option key={s} value={s}>{reservationStatusText(s)}</option>)}

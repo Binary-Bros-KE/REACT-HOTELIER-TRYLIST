@@ -4,10 +4,10 @@ export type SearchMode = 'text' | 'code'
 
 /** Switches a search box between its normal search and a payment-code lookup (M-Pesa, card...),
  * kept apart so a code search never loosens the normal one. */
-export default function SearchModeToggle({ mode, onChange, textLabel }: { mode: SearchMode; onChange: (mode: SearchMode) => void; textLabel: string }) {
+export default function SearchModeToggle({ mode, onChange, textLabel, className }: { mode: SearchMode; onChange: (mode: SearchMode) => void; textLabel: string; className?: string }) {
   return (
-    <span className="inline-flex border text-[11px] font-bold uppercase tracking-wider">
-      {([['text', textLabel], ['code', 'Payment code']] as const).map(([value, label]) => (
+    <span className={cn('inline-flex shrink-0 border text-[11px] font-bold uppercase tracking-wider', className)} title="Code: find where an M-Pesa or card code was used">
+      {([['text', textLabel], ['code', 'Code']] as const).map(([value, label]) => (
         <button
           key={value}
           type="button"
