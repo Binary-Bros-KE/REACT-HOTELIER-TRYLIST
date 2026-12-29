@@ -12,6 +12,8 @@ import PageBanner from '@/components/ui/PageBanner'
 import StatCard from '@/components/ui/StatCard'
 import StatusPill, { type PillTone } from '@/components/ui/StatusPill'
 import SearchableSelect from '@/components/ui/SearchableSelect'
+import PrintReportButton from '@/components/documents/PrintReportButton'
+import type { ReportDocData } from '@/components/documents/pdf'
 
 type Employee = { id: string; firstName: string; lastName: string | null }
 type Location = { id: string; name: string; type?: string; isActive?: boolean }
@@ -165,11 +167,34 @@ const CancelButton = ({ onClick, label = 'Cancel' }: { onClick: () => void; labe
 )
 
 /** The products on a request: what was asked and, once answered, what was sent. */
+/** The request as a printable PDF: who asked, who answered, and each line asked for (and sent). */
+function requestDoc(request: StockRequest, status: string): ReportDocData {
+  const answered = request.status === 'DISPATCHED'
+  return {
+    reportTitle: `Stock Request ${request.requestNo}`,
+    kicker: 'STORE & DISTRIBUTE',
+    rangeLabel: `${request.fromLocation.name} → ${request.toLocation.name}`,
+    generatedAt: new Date().toISOString(),
+    cards: [
+      { label: 'STATUS', value: status },
+      { label: 'REQUESTED', value: when(request.requestedAt), hint: request.requestedByName ?? undefined },
+      ...(request.respondedAt ? [{ label: request.status === 'REJECTED' ? 'REJECTED' : 'ANSWERED', value: when(request.respondedAt), hint: request.respondedByName ?? undefined }] : []),
+      { label: 'ITEMS', value: String(request.items.length) },
+    ],
+    sections: [{
+      title: 'Items',
+      note: [request.note ? `Note: ${request.note}` : '', request.rejectReason ? `Rejected: ${request.rejectReason}` : ''].filter(Boolean).join(' · ') || undefined,
+      columns: [{ label: 'Product', flex: 3 }, { label: 'Unit' }, { label: 'Asked', align: 'right' as const }, ...(answered ? [{ label: 'Sent', align: 'right' as const }] : [])],
+      rows: request.items.map((item) => [item.productName, item.unit, qty(item.requestedQty), ...(answered ? [qty(item.dispatchedQty ?? 0)] : [])]),
+    }],
+  }
+}
+
 export function RequestDetail({ request, onClose }: { request: StockRequest; onClose: () => void }) {
   const shown = SHOWN[shownStatus(request)]
   const answered = request.status === 'DISPATCHED'
   return (
-    <ModalShell kicker={request.requestNo} title={`${request.fromLocation.name} → ${request.toLocation.name}`} onClose={onClose} footer={<><StatusPill tone={shown.tone}>{shown.label}</StatusPill><CancelButton onClick={onClose} label="Close" /></>}>
+    <ModalShell kicker={request.requestNo} title={`${request.fromLocation.name} → ${request.toLocation.name}`} onClose={onClose} footer={<><StatusPill tone={shown.tone}>{shown.label}</StatusPill><PrintReportButton data={requestDoc(request, shown.label)} label="Print" /><CancelButton onClick={onClose} label="Close" /></>}>
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
         <p className="text-xs text-muted-foreground">Requested {when(request.requestedAt)}{request.requestedByName ? ` by ${request.requestedByName}` : ''}{request.respondedByName && request.status !== 'REQUESTED' ? ` · ${shown.label.toLowerCase()} by ${request.respondedByName}` : ''}</p>
         {request.note && <p className="mt-2 rounded-sm border bg-muted/40 p-3 text-sm"><span className="font-semibold">Note:</span> {request.note}</p>}

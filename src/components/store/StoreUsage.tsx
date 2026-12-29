@@ -169,10 +169,35 @@ export function StoreUsagePanel({ refreshKey, search, locationFilter }: { refres
 }
 
 /** One usage's items and values. `onVoid` adds the Void button (the Usage view's list). */
+/** One usage as a printable PDF: what was taken from where, and its value. */
+function usageDoc(usage: Usage): ReportDocData {
+  return {
+    reportTitle: `Store Usage ${usage.usageNo}`,
+    kicker: 'STORE & DISTRIBUTE',
+    rangeLabel: `${day(usage.usedAt)} · ${usage.fromLocation.name}${usage.usedAtLocation ? ` → ${usage.usedAtLocation.name}` : ''}`,
+    generatedAt: new Date().toISOString(),
+    cards: [
+      { label: 'CATEGORY', value: usage.category.name },
+      { label: 'STATUS', value: usage.status === 'VOIDED' ? 'Voided' : 'Active', hint: usage.status === 'VOIDED' ? usage.voidReason ?? undefined : undefined },
+      { label: 'ITEMS', value: String(usage.items.length) },
+      { label: 'VALUE', value: money(usage.totalValue) },
+    ],
+    sections: [{
+      title: usage.title || 'Items used',
+      note: usage.note ?? undefined,
+      columns: [{ label: 'Product', flex: 3 }, { label: 'Quantity', align: 'right' as const }, { label: 'Value', align: 'right' as const }],
+      rows: [...usage.items.map((item) => [item.productName, itemQty(item), money(item.value)]), ['Total', '', money(usage.totalValue)]],
+    }],
+  }
+}
+
 export function UsageDetailModal({ usage, onClose, onVoid }: { usage: Usage; onClose: () => void; onVoid?: () => void }) {
   return (
     <ModalShell size="md" kicker={usage.category.name} title={usage.usageNo} subtitle={`${day(usage.usedAt)} · ${usage.fromLocation.name}${usage.usedAtLocation ? ` → ${usage.usedAtLocation.name}` : ''}`} onClose={onClose}
-      footer={usage.status === 'ACTIVE' && onVoid ? <button type="button" onClick={onVoid} className="border-2 border-destructive/40 px-4 py-2 text-xs font-bold uppercase tracking-wider text-destructive hover:bg-destructive/10">Void usage</button> : undefined}>
+      footer={<>
+        <PrintReportButton data={usageDoc(usage)} label="Print" />
+        {usage.status === 'ACTIVE' && onVoid && <button type="button" onClick={onVoid} className="border-2 border-destructive/40 px-4 py-2 text-xs font-bold uppercase tracking-wider text-destructive hover:bg-destructive/10">Void usage</button>}
+      </>}>
       <div className="space-y-3 p-5 text-sm">
         {usage.title && <p className="font-semibold">{usage.title}</p>}
         {usage.note && <p className="text-muted-foreground">{usage.note}</p>}
