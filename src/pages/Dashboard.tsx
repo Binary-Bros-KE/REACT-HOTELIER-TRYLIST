@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { packAndUnit } from '@/components/ui/PackQtyInput'
 import ShiftSummaryModal, { type ShiftSession, type ShiftSummary } from '@/components/shifts/ShiftSummaryModal'
 import ShiftTeamPanels from '@/components/shifts/ShiftTeamPanels'
+import { useHidesSalesTotals } from '@/lib/salesTotals'
 import { ShiftContext, useNow, useShift, type ConfirmAction, type ShiftCtx, type ShiftPayload, type ShiftRow } from '@/components/shifts/shiftContext'
 import DashboardSkeleton from '@/components/ui/DashboardSkeleton'
 import DayByLocation from '@/components/dashboard/DayByLocation'
@@ -698,6 +699,8 @@ function WaiterDashboard() {
   const creditTotal = creditBills.reduce((sum, o) => sum + owed(o), 0)
   const overdueCount = creditBills.filter(isOverdue).length
   // Overdue first, then the oldest.
+  // Square 7 waiters: bills one by one, never a total.
+  const hideTotals = useHidesSalesTotals()
   const sortedCredit = [...creditBills].sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || a.createdAt.localeCompare(b.createdAt))
   const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })
 
@@ -711,13 +714,13 @@ function WaiterDashboard() {
           <StatCard index={0} label="My Active Orders" value={String(activeOrders.length)} icon={<LuClipboardList className="size-4" />} />
           <StatCard tone="warn" label="Ready to Serve" value={String(readyOrders.length)} icon={<LuBellRing className="size-4" />} hint={readyOrders.length > 0 ? 'Waiting on you' : undefined} />
           <StatCard index={1} label="Completed Today" value={String(completedToday.length)} icon={<LuCircleCheck className="size-4" />} />
-          <StatCard index={2} label="My Sales Today" value={formatKes(salesToday)} icon={<LuWallet className="size-4" />} />
+          {!hideTotals && <StatCard index={2} label="My Sales Today" value={formatKes(salesToday)} icon={<LuWallet className="size-4" />} />}
         </div>
         <div className="mt-3">
           <StatCard
             tone={creditBills.length > 0 ? 'danger' : undefined}
-            label="My credit owed"
-            value={formatKes(creditTotal)}
+            label={hideTotals ? 'My credit bills' : 'My credit owed'}
+            value={hideTotals ? String(creditBills.length) : formatKes(creditTotal)}
             icon={<LuTriangleAlert className="size-4" />}
             hint={creditBills.length === 0 ? 'No unpaid credit on your bills' : `${creditBills.length} bill${creditBills.length === 1 ? '' : 's'} on credit${overdueCount ? ` · ${overdueCount} overdue` : ''}`}
           />
@@ -757,7 +760,7 @@ function WaiterDashboard() {
               <h2 className="font-semibold text-destructive">My credit bills · {creditBills.length}</h2>
               <p className="text-xs text-muted-foreground">Bills you gave on credit that are still unpaid. Follow them up.</p>
             </div>
-            <span className="text-sm font-bold tabular-nums text-destructive">{formatKes(creditTotal)}</span>
+            {!hideTotals && <span className="text-sm font-bold tabular-nums text-destructive">{formatKes(creditTotal)}</span>}
           </header>
           <div className="divide-y">
             {sortedCredit.map((o) => {

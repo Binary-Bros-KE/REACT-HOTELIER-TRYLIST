@@ -57,11 +57,12 @@ type Role = {
   isSystemRole: boolean
   allowedSections: Section[]
   permissions: Capability[]
+  hideSalesTotals?: boolean
   employeeCount: number
 }
 type Summary = { total: number; system: number; custom: number }
-type RoleForm = { name: string; description: string; allowedSections: Section[]; permissions: Capability[] }
-const emptyForm: RoleForm = { name: '', description: '', allowedSections: [], permissions: [] }
+type RoleForm = { name: string; description: string; allowedSections: Section[]; permissions: Capability[]; hideSalesTotals: boolean }
+const emptyForm: RoleForm = { name: '', description: '', allowedSections: [], permissions: [], hideSalesTotals: false }
 
 export default function RolesAndPermissions() {
   const toast = useToast()
@@ -102,7 +103,7 @@ export default function RolesAndPermissions() {
 
   function openEdit(role: Role) {
     setEditing(role)
-    setForm({ name: role.name, description: role.description ?? '', allowedSections: role.allowedSections, permissions: role.permissions })
+    setForm({ name: role.name, description: role.description ?? '', allowedSections: role.allowedSections, permissions: role.permissions, hideSalesTotals: Boolean(role.hideSalesTotals) })
     setError('')
     setShowForm(true)
   }
@@ -326,6 +327,16 @@ export default function RolesAndPermissions() {
                       )
                     })}
                   </div>
+                </div>
+                <div>
+                  <p className="text-sm font-medium">Restrictions</p>
+                  <label className={cn('mt-2.5 flex cursor-pointer items-start gap-2.5 rounded-sm border px-3 py-2.5 text-sm transition-colors', form.hideSalesTotals ? 'border-destructive/50 bg-destructive/5' : 'border-border hover:bg-muted')}>
+                    <input type="checkbox" checked={form.hideSalesTotals} onChange={(e) => setForm((f) => ({ ...f, hideSalesTotals: e.target.checked }))} className="mt-0.5 size-4 accent-destructive" />
+                    <span>
+                      <span className={cn('block font-medium', form.hideSalesTotals && 'text-destructive')}>Hide sales totals</span>
+                      <span className="block text-xs text-muted-foreground">Staff in this role see each bill, but never what their sales add up to: no shift summary, no sales, collected or payment-method totals. Has no effect on Super Admin.</span>
+                    </span>
+                  </label>
                 </div>
               </div>
             </div>

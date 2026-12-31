@@ -1,7 +1,8 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit'
 import { api } from '@/lib/api'
 
-export type AuthRole = { id: string; name: string; allowedSections: string[]; permissions: string[] }
+// hideSalesTotals: this role sees its bills one by one but never the totals (shift summary, day totals).
+export type AuthRole = { id: string; name: string; allowedSections: string[]; permissions: string[]; hideSalesTotals?: boolean }
 export type AuthLocation = { id: string; name: string }
 
 export type AuthUser = {

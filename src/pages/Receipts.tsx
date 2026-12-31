@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LuBan, LuCalendarDays, LuChevronLeft, LuChevronRight, LuCircleAlert, LuLoaderCircle, LuMapPin, LuPrinter, LuReceiptText, LuSearch, LuUserRound, LuWallet } from 'react-icons/lu'
 import { useLocation } from 'react-router-dom'
 import SearchModeToggle, { MIN_CODE_LENGTH, type SearchMode } from '@/components/ui/SearchModeToggle'
+import { useHidesSalesTotals } from '@/lib/salesTotals'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/components/ui/Toast'
@@ -103,6 +104,7 @@ export default function Receipts({ channel }: { channel?: 'FOOD' | 'PRODUCTS' | 
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [summary, setSummary] = useState<RegisterSummary>(EMPTY_SUMMARY)
+  const hideTotals = useHidesSalesTotals()
   const [locations, setLocations] = useState<LocationOption[]>([])
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [profile, setProfile] = useState<ReceiptProfile>(null)
@@ -179,7 +181,7 @@ export default function Receipts({ channel }: { channel?: 'FOOD' | 'PRODUCTS' | 
       ])
       setOrders(register.orders)
       setTotal(register.total)
-      setSummary(register.summary)
+      setSummary(register.summary ?? EMPTY_SUMMARY)
       setProfile(profileResponse.profile)
       setLocations(locationResponse.locations)
       setEmployees(employeeResponse.employees)
@@ -225,12 +227,12 @@ export default function Receipts({ channel }: { channel?: 'FOOD' | 'PRODUCTS' | 
     <div className="dashboard-square mx-auto max-w-7xl px-6 py-6 sm:px-8 sm:py-8 lg:px-10">
       <PageBanner kicker={isServices ? 'Service center' : isReception ? 'Reception' : 'Sales'} title={isServices ? 'Service Receipts' : 'Receipts'} />
 
-      <section className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {!hideTotals && <section className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard index={0} icon={<LuReceiptText className="size-4" />} label="Sales" value={optionsLoaded ? formatKes(summary.sales) : statSkeleton} hint={`${summary.salesCount} order${summary.salesCount === 1 ? '' : 's'}`} />
         <StatCard tone="success" icon={<LuWallet className="size-4" />} label="Collected" value={optionsLoaded ? formatKes(summary.collected) : statSkeleton} />
         <StatCard tone="warn" icon={<LuWallet className="size-4" />} label="Outstanding" value={optionsLoaded ? formatKes(summary.outstanding) : statSkeleton} />
         <StatCard tone="danger" icon={<LuBan className="size-4" />} label="Cancelled" value={optionsLoaded ? String(summary.cancelledCount) : statSkeleton} hint={formatKes(summary.cancelled)} />
-      </section>
+      </section>}
 
       {error && (
         <div className="mt-5 flex items-center gap-2 border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">
