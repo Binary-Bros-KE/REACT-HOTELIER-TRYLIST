@@ -640,6 +640,9 @@ type WaiterCreditOrder = WaiterOrder & {
 const WAITER_NON_FINAL = ['OPEN', 'PREPARING', 'READY', 'SERVED']
 
 function WaiterDashboard() {
+  // Bills one by one, never a total (a role set to hide sales totals). Before any early return:
+  // a hook after "if (loading) return" crashed the waiter dashboard to a white page.
+  const hideTotals = useHidesSalesTotals()
   const userId = useAppSelector((s) => s.auth.user?.id)
   const [activeOrders, setActiveOrders] = useState<WaiterOrder[]>([])
   const [completedToday, setCompletedToday] = useState<WaiterOrder[]>([])
@@ -699,8 +702,6 @@ function WaiterDashboard() {
   const creditTotal = creditBills.reduce((sum, o) => sum + owed(o), 0)
   const overdueCount = creditBills.filter(isOverdue).length
   // Overdue first, then the oldest.
-  // Square 7 waiters: bills one by one, never a total.
-  const hideTotals = useHidesSalesTotals()
   const sortedCredit = [...creditBills].sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a)) || a.createdAt.localeCompare(b.createdAt))
   const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })
 
