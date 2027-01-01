@@ -24,7 +24,7 @@ export type ActivityEntry = {
 }
 
 export const AREA_LABELS: Record<string, string> = {
-  POS: 'Sales', STAYS: 'Stays', STOCK: 'Stock', MENU: 'Menu', DOCUMENTS: 'Invoices & quotations', FINANCE: 'Finance',
+  POS: 'Sales', STAYS: 'Stays', STOCK: 'Stock', MENU: 'Menu', DOCUMENTS: 'Documents & reports', FINANCE: 'Finance',
   PAYROLL: 'Salaries', PEOPLE: 'Staff & roles', SETTINGS: 'Settings', SHIFTS: 'Shifts', SERVICE_CENTER: 'Service center', AUTH: 'Sign-in',
 }
 

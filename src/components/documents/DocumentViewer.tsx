@@ -81,8 +81,24 @@ export default function DocumentViewer({ kind, data, profile, onClose }: Props) 
 
   const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 
+  // Reports leave a line in the activity log (who printed what, when). Never waits and never
+  // fails the print. Opening counts too: the PDF's own toolbar can print without our button.
+  const logReport = useCallback((action: 'open' | 'print' | 'download') => {
+    if (kind !== 'report') return
+    const report = data as { reportTitle?: string; rangeLabel?: string }
+    if (!report.reportTitle) return
+    api('/activity/print', { method: 'POST', body: JSON.stringify({ title: report.reportTitle, range: report.rangeLabel, action }) }).catch(() => {})
+  }, [kind, data])
+  const loggedOpen = useRef(false)
+  useEffect(() => {
+    if (loggedOpen.current) return
+    loggedOpen.current = true
+    logReport('open')
+  }, [logReport])
+
   const doPrint = useCallback(() => {
     if (!url) return
+    logReport('print')
     // A throwaway iframe pointed at the raw blob (no #fragment) prints most
     // reliably across browsers — contentWindow.print() on the visible viewer
     // iframe is blocked by the PDF plugin in several of them.
@@ -105,17 +121,18 @@ export default function DocumentViewer({ kind, data, profile, onClose }: Props) 
     document.body.appendChild(frame)
     printFrame.current?.remove()
     printFrame.current = frame
-  }, [url])
+  }, [url, logReport])
 
   const doDownload = useCallback(() => {
     if (!url) return
+    logReport('download')
     const a = document.createElement('a')
     a.href = url
     a.download = fileName
     document.body.appendChild(a)
     a.click()
     a.remove()
-  }, [url, fileName])
+  }, [url, fileName, logReport])
 
   useEffect(() => () => { printFrame.current?.remove() }, [])
 

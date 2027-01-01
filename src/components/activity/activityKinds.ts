@@ -132,6 +132,9 @@ const KINDS: Record<string, Kind> = {
   'room.delete': { label: 'Room deleted', color: 'red' },
   'customer.delete': { label: 'Customer deleted', color: 'red' },
   // Sign-in
+  'report.open': { label: 'Report opened', color: 'sky' },
+  'report.print': { label: 'Report printed', color: 'sky' },
+  'report.download': { label: 'Report downloaded', color: 'sky' },
   'auth.login': { label: 'Signed in', color: 'slate' },
   'auth.logout': { label: 'Signed out', color: 'slate' },
   'auth.login_failed': { label: 'Failed sign-in', color: 'red' },
