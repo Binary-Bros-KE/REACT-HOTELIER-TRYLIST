@@ -35,6 +35,7 @@ export type RoomStayRow = {
   nights: number
   complimentary: boolean
   soldThisShift: number
+  discount?: number
   stayCharges: number
   paid: number
   owing: number
@@ -56,6 +57,9 @@ export type ShiftSummary = {
   totalPaid: number
   complimentaryTotal: number
   complimentaryCount: number
+  // Room discounts this person gave in the shift: sales are at the full price, these come off.
+  roomDiscountTotal?: number
+  roomDiscounts?: { id: string; reservationNo: string; guestName: string; roomNumber: string; label: string; reason: string | null; createdAt: string; amount: number }[]
   creditSales: number
   pendingOrders: number
   pendingHousekeepingTasks: number
@@ -135,11 +139,11 @@ function buildShiftReportDoc(session: ShiftSession, summary: ShiftSummary): Repo
         note: 'One row per stay. Charges, paid and owing cover the whole stay, not just what was rung up this shift.',
         columns: [
           { label: 'Guest' }, { label: 'Room' }, { label: 'Check-in' }, { label: 'Check-out' }, { label: 'Nights', align: 'right' as const },
-          { label: 'Type' }, { label: 'Sold', align: 'right' as const }, { label: 'Charges', align: 'right' as const }, { label: 'Paid', align: 'right' as const }, { label: 'Owing', align: 'right' as const },
+          { label: 'Type' }, { label: 'Sold', align: 'right' as const }, { label: 'Discount', align: 'right' as const }, { label: 'Charges', align: 'right' as const }, { label: 'Paid', align: 'right' as const }, { label: 'Owing', align: 'right' as const },
         ],
         rows: (summary.categorizedSales?.rooms ?? []).map((r) => [
           r.guestName, r.roomNumber, shortDay(r.checkIn), shortDay(r.checkOut), r.nights,
-          r.complimentary ? 'Complimentary' : 'Paid', formatKes(r.soldThisShift), formatKes(r.stayCharges), formatKes(r.paid), formatKes(r.owing),
+          r.complimentary ? 'Complimentary' : 'Paid', formatKes(r.soldThisShift), (r.discount ?? 0) > 0.01 ? `-${formatKes(r.discount!)}` : '-', formatKes(r.stayCharges), formatKes(r.paid), formatKes(r.owing),
         ]),
       })
     } else if (c.key === 'food') {
@@ -169,10 +173,17 @@ function buildShiftReportDoc(session: ShiftSession, summary: ShiftSummary): Repo
       { label: 'Collected', value: formatKes(summary.totalPaid) },
       { label: 'Credit', value: formatKes(summary.creditSales) },
       { label: 'Complimentary', value: formatKes(summary.complimentaryTotal) },
+      ...((summary.roomDiscountTotal ?? 0) > 0.01 ? [{ label: 'Room discounts', value: `-${formatKes(summary.roomDiscountTotal!)}`, hint: `${summary.roomDiscounts?.length ?? 0} given` }] : []),
       ...categories.map((c) => ({ label: c.label, value: formatKes(c.summary!.total), hint: c.key === 'rooms' ? `${c.summary!.count} stay(s)` : `${c.summary!.count} sale(s)` })),
     ],
     sections: [
       ...sections,
+      ...(summary.roomDiscounts?.length ? [{
+        title: 'Room discounts given',
+        note: 'Sales count rooms at the full price; these came off what the guests paid.',
+        columns: [{ label: 'Guest' }, { label: 'Room' }, { label: 'Booking' }, { label: 'Reason' }, { label: 'Time' }, { label: 'Amount', align: 'right' as const }],
+        rows: summary.roomDiscounts.map((d) => [d.guestName, d.roomNumber, d.reservationNo, d.reason || '-', time(d.createdAt), d.amount > 0 ? `-${formatKes(d.amount)}` : `+${formatKes(-d.amount)} (undone)`]),
+      }] : []),
       {
         title: 'Sales',
         columns: [{ label: 'Sale' }, { label: 'Status' }, { label: 'Time' }, { label: 'Total', align: 'right' as const }],
@@ -301,12 +312,13 @@ export default function ShiftSummaryModal({
             <p className="text-xs text-muted-foreground">Outcome edited {new Date(live.reviewedAt).toLocaleString('en-KE')}{live.reviewReason ? ' — ' + live.reviewReason : ''}</p>
           )}
 
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className={cn('grid grid-cols-2 gap-3', (summary.roomDiscountTotal ?? 0) > 0.01 ? 'lg:grid-cols-6' : 'lg:grid-cols-5')}>
             <ShiftMiniStat label="Sales" value={formatKes(summary.totalSales)} hint={`${summary.sales.length} sale${summary.sales.length === 1 ? '' : 's'}`} bar="bg-secondary" />
             <ShiftMiniStat label="Transactions" value={formatKes(transactionsNet)} hint={`${summary.transactions.length} transaction${summary.transactions.length === 1 ? '' : 's'}`} bar="bg-secondary" />
             <ShiftMiniStat label="Collected" value={formatKes(summary.totalPaid)} bar="bg-success" />
             <ShiftMiniStat label="Credit" value={formatKes(summary.creditSales)} bar="bg-warning" />
             <ShiftMiniStat label="Complimentary" value={formatKes(summary.complimentaryTotal)} bar="bg-accent" />
+            {(summary.roomDiscountTotal ?? 0) > 0.01 && <ShiftMiniStat label="Room discounts" value={`-${formatKes(summary.roomDiscountTotal!)}`} hint={`${summary.roomDiscounts?.length ?? 0} given`} bar="bg-destructive" />}
           </div>
 
           {summary.byCategory && summary.categorizedSales && (() => {
@@ -323,7 +335,7 @@ export default function ShiftSummaryModal({
                   </div>
                 </div>
                 {categories.map((c) => c.key === 'rooms' ? (
-                  <ShiftSummaryTable key={c.key} title="Rooms" empty="" columns={['Guest / room', 'Stay', 'Nights', 'Type', 'Sold this shift', 'Charges', 'Paid', 'Owing']} right={[4, 5, 6, 7]}>
+                  <ShiftSummaryTable key={c.key} title="Rooms" empty="" columns={['Guest / room', 'Stay', 'Nights', 'Type', 'Sold this shift', 'Discount', 'Charges', 'Paid', 'Owing']} right={[4, 5, 6, 7, 8]}>
                     {(c.rows as RoomStayRow[]).map((r) => (
                       <tr key={r.id}>
                         <td className="px-3 py-2"><p className="font-semibold">{r.guestName}</p><p className="text-[11px] text-muted-foreground">Room {r.roomNumber}</p></td>
@@ -331,6 +343,7 @@ export default function ShiftSummaryModal({
                         <td className="px-3 py-2 tabular-nums">{r.nights}</td>
                         <td className="px-3 py-2">{r.complimentary ? <span className="border border-accent px-1.5 py-0.5 text-[11px] font-bold uppercase text-accent-foreground">Complimentary</span> : <span className="border border-success/50 px-1.5 py-0.5 text-[11px] font-bold uppercase text-success">Paid</span>}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{formatKes(r.soldThisShift)}</td>
+                        <td className={cn('px-3 py-2 text-right tabular-nums', (r.discount ?? 0) > 0.01 && 'text-destructive')}>{(r.discount ?? 0) > 0.01 ? `-${formatKes(r.discount!)}` : '—'}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{formatKes(r.stayCharges)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{formatKes(r.paid)}</td>
                         <td className={cn('px-3 py-2 text-right font-bold tabular-nums', r.owing > 0.01 && 'text-warning')}>{formatKes(r.owing)}</td>
@@ -363,6 +376,19 @@ export default function ShiftSummaryModal({
             )
           })()}
 
+          {(summary.roomDiscounts?.length ?? 0) > 0 && (
+            <ShiftSummaryTable title="Room discounts given" empty="" columns={['Guest / room', 'Booking', 'Reason', 'Time', 'Amount']} right={[4]}>
+              {summary.roomDiscounts!.map((d) => (
+                <tr key={d.id}>
+                  <td className="px-3 py-2"><p className="font-semibold">{d.guestName}</p><p className="text-[11px] text-muted-foreground">Room {d.roomNumber}</p></td>
+                  <td className="px-3 py-2 tabular-nums">{d.reservationNo}</td>
+                  <td className="px-3 py-2 text-muted-foreground">{d.reason || '—'}</td>
+                  <td className="px-3 py-2 tabular-nums">{new Date(d.createdAt).toLocaleString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td className={cn('px-3 py-2 text-right font-bold tabular-nums', d.amount > 0 ? 'text-destructive' : 'text-success')}>{d.amount > 0 ? `-${formatKes(d.amount)}` : `+${formatKes(-d.amount)} (undone)`}</td>
+                </tr>
+              ))}
+            </ShiftSummaryTable>
+          )}
           <ShiftSummaryTable title="Sales by payment method" empty="No payments collected." columns={['Method', 'Count', 'Total']} right={[1, 2]}>
             {[
               ...summary.byPaymentMethod.map((m) => <tr key={m.name}><td className="px-3 py-2 font-medium">{m.name}</td><td className="px-3 py-2 text-right tabular-nums">{m.count}</td><td className="px-3 py-2 text-right font-bold tabular-nums">{formatKes(m.total)}</td></tr>),

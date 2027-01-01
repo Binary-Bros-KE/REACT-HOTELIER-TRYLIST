@@ -99,7 +99,7 @@ type LocationBucket = {
 }
 type MethodPlace = { name: string; noLocation: boolean; count: number; total: number; details: string[] }
 type MethodBucket = { name: string; count: number; total: number; percentOfTotal: number; locationName?: string | null; byLocation?: MethodPlace[] }
-type EmployeeBucket = { employeeId: string | null; name: string; branch: string; count: number; total: number; percentOfTotal: number; collected?: number }
+type EmployeeBucket = { employeeId: string | null; name: string; branch: string; count: number; total: number; percentOfTotal: number; discounts?: number; collected?: number }
 type Debtors = {
   total: number
   customers: { total: number; top: { id: string; name: string; balance: number }[] }
@@ -234,8 +234,8 @@ function buildReportDoc(report: SalesReport, startHour: number): ReportDocData {
       },
       {
         title: 'Sales by Employee',
-        columns: [{ label: 'Employee' }, { label: 'Branch' }, { label: 'Count', align: 'right' }, { label: '% of Total', align: 'right' }, { label: 'Sold', align: 'right' }, { label: 'Collected', align: 'right' }],
-        rows: report.byEmployee.map((e) => [e.name, e.branch, e.count, `${e.percentOfTotal.toFixed(1)}%`, formatKes(e.total), formatKes(e.collected ?? 0)]),
+        columns: [{ label: 'Employee' }, { label: 'Branch' }, { label: 'Count', align: 'right' }, { label: '% of Total', align: 'right' }, { label: 'Sold', align: 'right' }, { label: 'Discounts', align: 'right' }, { label: 'Collected', align: 'right' }],
+        rows: report.byEmployee.map((e) => [e.name, e.branch, e.count, `${e.percentOfTotal.toFixed(1)}%`, formatKes(e.total), formatKes(e.discounts ?? 0), formatKes(e.collected ?? 0)]),
       },
       {
         title: 'Tax Breakdown',
@@ -630,11 +630,11 @@ export default function Reports() {
           {/* Sales by Employee */}
           <BreakdownSection
             title="Sales by Employee"
-            note="Revenue: sold this period, credited to whoever created the sale (collecting an older room bill isn't counted). Collected: money each person actually took in, whatever it was for - invoices and room deposits too - so everyone holding money is listed, on a shift or not."
+            note="Revenue: sold this period, credited to whoever created the sale (collecting an older room bill isn't counted); rooms are at the full price. Discounts: room discounts each person gave this period. Collected: money each person actually took in, whatever it was for - invoices and room deposits too - so everyone holding money is listed, on a shift or not."
             rows={report.byEmployee.map((e) => ({ key: e.name, label: e.name, value: e.total, percent: e.percentOfTotal }))}
           >
             <table className="w-full text-left text-sm">
-              <thead className="bg-primary text-xs uppercase text-primary-foreground"><tr><th className="px-4 py-2.5">Employee</th><th className="px-4 py-2.5">Branch</th><th className="px-4 py-2.5 text-right">Transactions</th><th className="px-4 py-2.5 text-right">Revenue</th><th className="px-4 py-2.5 text-right">Avg Sale</th><th className="px-4 py-2.5 text-right">% of Total</th><th className="px-4 py-2.5 text-right">Collected</th></tr></thead>
+              <thead className="bg-primary text-xs uppercase text-primary-foreground"><tr><th className="px-4 py-2.5">Employee</th><th className="px-4 py-2.5">Branch</th><th className="px-4 py-2.5 text-right">Transactions</th><th className="px-4 py-2.5 text-right">Revenue</th><th className="px-4 py-2.5 text-right">Avg Sale</th><th className="px-4 py-2.5 text-right">% of Total</th><th className="px-4 py-2.5 text-right">Discounts</th><th className="px-4 py-2.5 text-right">Collected</th></tr></thead>
               <tbody>{report.byEmployee.map((e) => (
                 <tr key={e.name} className={cn('border-t', e.employeeId && 'cursor-pointer hover:bg-muted/40')} onClick={() => void openEmployeeBreakdown(e)}>
                   <td className="px-4 py-2.5 font-medium">{e.name}</td>
@@ -645,6 +645,7 @@ export default function Reports() {
                   </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{formatKes(e.count ? e.total / e.count : 0)}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{e.percentOfTotal.toFixed(1)}%</td>
+                  <td className={cn('px-4 py-2.5 text-right tabular-nums', (e.discounts ?? 0) > 0.01 && 'text-destructive')}>{(e.discounts ?? 0) > 0.01 ? `-${formatKes(e.discounts!)}` : '—'}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums font-semibold">{e.collected !== undefined ? formatKes(e.collected) : '—'}</td>
                 </tr>
               ))}</tbody>
