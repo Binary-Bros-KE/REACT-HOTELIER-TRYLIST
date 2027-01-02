@@ -49,8 +49,9 @@ const PAY_TONE: Record<StayRow['paymentStatus'], string> = {
 
 // Always the whole business: the dashboard's location filter (which opens on the
 // user's default location) does not narrow this owner's view.
-export default function DayByLocation() {
-  const [date, setDate] = useState(() => localIsoDay(new Date()))
+// The date is the dashboard's: the panels below the report follow the same day.
+export default function DayByLocation({ date, onDateChange }: { date: string; onDateChange: (date: string) => void }) {
+  const setDate = onDateChange
   const [report, setReport] = useState<DayReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')

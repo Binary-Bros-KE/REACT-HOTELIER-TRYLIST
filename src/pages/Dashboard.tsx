@@ -140,12 +140,32 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
 
   useEffect(() => { void load() }, [load])
 
+  // The day picked on the "Daily report by location": the breakdowns below it (payment methods,
+  // employees, customers, top items, expenses) show that same trading day. Today uses the report above.
+  const [dayDate, setDayDate] = useState(() => localIsoDay(new Date()))
+  const [dayReport, setDayReport] = useState<SalesReport | null>(null)
+  const [dayLoading, setDayLoading] = useState(false)
+  useEffect(() => {
+    if (variant !== 'operations' || dayDate === localIsoDay(new Date())) { setDayReport(null); return }
+    let cancelled = false
+    setDayLoading(true)
+    api<SalesReport>(`/reports/sales?period=day&date=${dayDate}`)
+      .then((r) => { if (!cancelled) setDayReport(r) })
+      .catch(() => { if (!cancelled) setDayReport(null) })
+      .finally(() => { if (!cancelled) setDayLoading(false) })
+    return () => { cancelled = true }
+  }, [dayDate, variant])
+
   if (loading) {
     return <DashboardSkeleton />
   }
   if (error || !report) {
     return <div className="mt-5 flex items-center gap-2 rounded-sm border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive"><LuCircleAlert />{error || 'Could not load the dashboard'}</div>
   }
+  const dayIsToday = dayDate === localIsoDay(new Date())
+  // Operations: the chosen day (while another day loads, nothing stale from today shows). Finance: today.
+  const day = variant === 'operations' && !dayIsToday ? dayReport : report
+  const onDay = variant === 'operations' && !dayIsToday ? 'on this day' : 'today'
 
   const occupiedTables = tables.filter((t) => t.status === 'OCCUPIED')
   const activeTables = tables.filter((t) => t.isActive)
@@ -283,13 +303,20 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
         </section>
       )}
 
-      {variant === 'operations' && <DayByLocation />}
+      {variant === 'operations' && <DayByLocation date={dayDate} onDateChange={setDayDate} />}
+
+      {variant === 'operations' && !dayIsToday && (dayLoading || !day) && (
+        <div className="mt-6 flex items-center justify-center gap-2 rounded-sm border bg-card p-6 text-sm text-muted-foreground">
+          {dayLoading ? <><LuLoaderCircle className="size-4 animate-spin" /> Loading the day…</> : <><LuCircleAlert /> Could not load this day's breakdowns.</>}
+        </div>
+      )}
+      {day && !(variant === 'operations' && !dayIsToday && dayLoading) && <>
 
       {variant === 'operations' ? (
         <section className="mt-6 grid gap-4 lg:grid-cols-3">
-          <MiniBreakdown title="Sales by Payment Method" rows={report.byPaymentMethod.map((m) => ({ key: m.name, label: m.name, value: m.total, percent: m.percentOfTotal }))} />
-          <MiniBreakdown title="Sales by Employee" rows={report.byEmployee.map((e) => ({ key: e.name, label: e.name, value: e.total, percent: e.percentOfTotal }))} />
-          <MiniBreakdown title="Sales by Customer" rows={report.byCustomer.map((c) => ({ key: c.name, label: c.name, value: c.revenue, percent: c.percentOfTotal }))} />
+          <MiniBreakdown title="Sales by Payment Method" empty={`No activity ${onDay}.`} rows={day.byPaymentMethod.map((m) => ({ key: m.name, label: m.name, value: m.total, percent: m.percentOfTotal }))} />
+          <MiniBreakdown title="Sales by Employee" empty={`No activity ${onDay}.`} rows={day.byEmployee.map((e) => ({ key: e.name, label: e.name, value: e.total, percent: e.percentOfTotal }))} />
+          <MiniBreakdown title="Sales by Customer" empty={`No activity ${onDay}.`} rows={day.byCustomer.map((c) => ({ key: c.name, label: c.name, value: c.revenue, percent: c.percentOfTotal }))} />
         </section>
       ) : (
         <section className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -331,12 +358,12 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
               <h2 className="font-semibold">Top 10 Selling Menu Items</h2>
               <Link to="/reports" className="text-xs font-semibold text-secondary hover:underline">Full report →</Link>
             </header>
-            {report.topItems.length === 0 ? (
-              <p className="p-6 text-center text-sm text-muted-foreground">No items sold today yet.</p>
+            {day.topItems.length === 0 ? (
+              <p className="p-6 text-center text-sm text-muted-foreground">{dayIsToday ? 'No items sold today yet.' : 'No items sold on this day.'}</p>
             ) : (
               <>
               <div className="grid gap-2 p-4 md:hidden">
-                {report.topItems.map((i, idx) => (
+                {day.topItems.map((i, idx) => (
                   <div key={i.name} className="flex items-center justify-between gap-3 border bg-background p-3 text-sm">
                     <span className="min-w-0 truncate">{idx + 1}. {i.name}</span>
                     <span className="shrink-0 text-right">
@@ -348,7 +375,7 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
               </div>
               <table className="hidden w-full text-left text-sm md:table">
                 <thead className="bg-primary text-xs uppercase text-primary-foreground"><tr><th className="px-4 py-2.5">Item</th><th className="px-4 py-2.5 text-right">Qty</th><th className="px-4 py-2.5 text-right">Revenue</th></tr></thead>
-                <tbody>{report.topItems.map((i, idx) => (
+                <tbody>{day.topItems.map((i, idx) => (
                   <tr key={i.name} className="border-t"><td className="px-4 py-2.5">{idx + 1}. {i.name}</td><td className="px-4 py-2.5 text-right tabular-nums">{i.qty}</td><td className="px-4 py-2.5 text-right tabular-nums font-semibold">{formatKes(i.revenue)}</td></tr>
                 ))}</tbody>
               </table>
@@ -362,12 +389,12 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
             <h2 className="font-semibold">Top Expense Categories</h2>
             <Link to="/finance/expenses" className="text-xs font-semibold text-secondary hover:underline">View expenses →</Link>
           </header>
-          {report.expensesByCategory.length === 0 ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">No expenses recorded today.</p>
+          {day.expensesByCategory.length === 0 ? (
+            <p className="p-6 text-center text-sm text-muted-foreground">No expenses recorded {onDay}.</p>
           ) : (
             <>
             <div className="grid gap-2 p-4 md:hidden">
-              {report.expensesByCategory.slice(0, 8).map((c) => (
+              {day.expensesByCategory.slice(0, 8).map((c) => (
                 <div key={c.name} className="flex items-center justify-between gap-3 border bg-background p-3 text-sm">
                   <span className="min-w-0 truncate font-medium">{c.name}</span>
                   <span className="shrink-0 text-right">
@@ -379,7 +406,7 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
             </div>
             <table className="hidden w-full text-left text-sm md:table">
               <thead className="bg-primary text-xs uppercase text-primary-foreground"><tr><th className="px-4 py-2.5">Category</th><th className="px-4 py-2.5 text-right">Times Paid</th><th className="px-4 py-2.5 text-right">Total</th></tr></thead>
-              <tbody>{report.expensesByCategory.slice(0, 8).map((c) => (
+              <tbody>{day.expensesByCategory.slice(0, 8).map((c) => (
                 <tr key={c.name} className="border-t"><td className="px-4 py-2.5 font-medium">{c.name}</td><td className="px-4 py-2.5 text-right tabular-nums">{c.count}</td><td className="px-4 py-2.5 text-right tabular-nums font-semibold">{formatKes(c.total)}</td></tr>
               ))}</tbody>
             </table>
@@ -387,6 +414,7 @@ function RevenueDashboard({ variant }: { variant: 'operations' | 'finance' }) {
           )}
         </div>
       </section>
+      </>}
 
       <section className="mt-6 overflow-hidden rounded-sm border bg-card">
         <header className="flex items-center justify-between border-b p-4">
@@ -428,7 +456,7 @@ function RowLine({ label, value }: { label: string; value: string }) {
   )
 }
 
-function MiniBreakdown({ title, rows }: { title: string; rows: { key: string; label: string; value: number; percent: number }[] }) {
+function MiniBreakdown({ title, rows, empty = 'No activity today.' }: { title: string; rows: { key: string; label: string; value: number; percent: number }[]; empty?: string }) {
   const top = rows.slice(0, 5)
   return (
     <div className="rounded-sm border bg-card p-4">
@@ -437,7 +465,7 @@ function MiniBreakdown({ title, rows }: { title: string; rows: { key: string; la
         <Link to="/reports" className="text-xs font-semibold text-secondary hover:underline">Full report →</Link>
       </div>
       {top.length === 0 ? (
-        <p className="py-4 text-center text-sm text-muted-foreground">No activity today.</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">{empty}</p>
       ) : (
         <div className="space-y-3">
           {top.map((r) => (
